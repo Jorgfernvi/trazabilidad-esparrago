@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orden de salida del espárrago</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<style>
+/* VOICE: operativo y claro, como la pizarra de despacho de una cámara de frío.
+   IDEA: la lista de "lo que sale primero" que el jefe de almacén pega en la puerta de la cámara.
+   PICTURE: el orden de salida: cada lote con su número, su barra de vida restante y qué hacer hoy.
+   COLOUR and TYPE: blanco, tinta, verde espárrago de soporte, naranja etiqueta para lo urgente; Plex Sans Condensed + Inter, Plex Mono para códigos.
+   LAYOUT: escaneo y orden de salida arriba, indicadores, lote seleccionado y merma, registro, lotes, productos y etiquetas, ajustes. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1412);--ink:light-dark(#141a16,#e8f0ea);--mut:light-dark(#5a675e,#9aaba0);--line:light-dark(#dfe7e1,#25322a);--pan:light-dark(#f1f6f2,#16211b);--acc:light-dark(#e2501b,#ff6b35);--sup:light-dark(#3d6b22,#8fc46a);--ok:light-dark(#2f7a3c,#6cc77e);--warn:light-dark(#a8670c,#f0b44c);--err:light-dark(#c0261c,#ff7a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.4vw,44px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}.pt0{padding-top:0}
+h1,h2,h3{font-family:"IBM Plex Sans Condensed",Inter,sans-serif}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:700}
+h2{font-size:22px;margin:0 0 12px;font-weight:600}h3{font-size:17px;margin:0}
+.mut{color:var(--mut)}.small{font-size:13px}.mono{font-family:"IBM Plex Mono",monospace}
+.top{border-bottom:6px solid var(--sup)}.toprow{display:flex;justify-content:space-between;gap:16px;align-items:end;flex-wrap:wrap}.lead{max-width:70ch;margin:0;color:var(--mut)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--pan);border-radius:14px;padding:clamp(16px,2.4vw,26px)}
+.scan{position:relative;background:var(--ink);border-radius:12px;padding:6px;overflow:hidden}
+.scan input{width:100%;background:transparent;border:0;color:var(--bg);font:500 clamp(17px,2.3vw,22px) "IBM Plex Mono",monospace;padding:20px 16px;outline:none;margin:0}
+.scan input::placeholder{color:color-mix(in srgb,var(--bg) 55%,transparent)}
+.laser{position:absolute;left:12px;right:12px;height:2px;background:var(--acc);box-shadow:0 0 12px var(--acc);top:50%;animation:sw 2.2s ease-in-out infinite;pointer-events:none;opacity:.85}
+@keyframes sw{0%,100%{transform:translateY(-20px)}50%{transform:translateY(20px)}}
+@media(prefers-reduced-motion:reduce){.laser{animation:none}}
+.scan:focus-within{box-shadow:0 0 0 3px var(--acc)}
+.cam{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:10px;min-height:54px;border-radius:12px;background:var(--acc);color:#fff;font:700 19px "IBM Plex Sans Condensed",sans-serif;cursor:pointer}.cam:focus-within{outline:3px solid var(--ink);outline-offset:2px}.cam svg{width:26px;height:26px}
+.flash{min-height:48px;margin:10px 0 14px;padding:12px 14px;border-radius:10px;font-weight:500;background:var(--bg)}
+.flash.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--bg))}.flash.err{color:var(--err);background:color-mix(in srgb,var(--err) 12%,var(--bg))}.flash.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--bg))}
+.acts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:6px 0 14px}
+@media(max-width:600px){.acts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.acts button{min-height:48px;padding:6px 8px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px/1.15 "IBM Plex Sans Condensed",sans-serif;cursor:pointer}
+.acts button[aria-pressed=true]{background:var(--sup);border-color:var(--sup);color:#fff}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+label{display:block;font-size:13px;color:var(--mut);font-weight:500}
+input,select,textarea{font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;min-height:44px;margin-top:3px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);font:600 15px "IBM Plex Sans Condensed",sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.xl{background:var(--sup);border-color:var(--sup);color:#fff;font-size:17px;padding:10px 20px}.btn:disabled{opacity:.45;cursor:default}
+/* orden de salida */
+.rank{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rk{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:start;text-align:left;background:var(--bg);border:1.5px solid var(--line);border-left:6px solid var(--ok);border-radius:10px;padding:12px 14px;color:var(--ink);font:inherit;cursor:pointer}
+.rk.err{border-left-color:var(--err)}.rk.warn{border-left-color:var(--warn)}.rk.sel{box-shadow:0 0 0 2px var(--acc)}
+.rk .n{font:700 30px/1 "IBM Plex Sans Condensed",sans-serif;text-align:center}
+.rk b{font:600 17px "IBM Plex Sans Condensed",sans-serif}.rk small{display:block;color:var(--mut);font-size:13px}
+.rk .d{text-align:right;font:700 24px/1 "IBM Plex Sans Condensed",sans-serif;white-space:nowrap}.rk .d small{font:500 12px Inter,sans-serif}
+.life{height:8px;background:var(--line);border-radius:4px;margin:7px 0 5px;overflow:hidden}.life div{height:100%;border-radius:4px;background:var(--ok)}
+.rk.err .life div{background:var(--err)}.rk.warn .life div{background:var(--warn)}
+.todo{font-size:14px;font-weight:600}.rk.err .todo{color:var(--err)}.rk.warn .todo{color:var(--warn)}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.pill.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}.pill.err{background:color-mix(in srgb,var(--err) 14%,transparent);color:var(--err)}.pill.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}.pill.mut{background:var(--line);color:var(--mut)}
+/* etiqueta del lote */
+.tag{background:var(--bg);border:2px solid var(--ink);border-radius:12px;overflow:hidden}
+.tag-h{background:var(--sup);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.tag-h b{font:700 21px "IBM Plex Sans Condensed",sans-serif}.tag-h .mono{font-size:14px}
+.tag-m{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1.5px solid var(--line)}
+.tag-m div{padding:10px 16px;border-right:1.5px solid var(--line)}.tag-m div:last-child{border:0}
+.tag-m span{display:block;font-size:13px;color:var(--mut)}.tag-m strong{font-variant-numeric:tabular-nums}
+@media(max-width:520px){.tag-m{grid-template-columns:minmax(0,1fr)}.tag-m div{border-right:0;border-bottom:1px solid var(--line)}}
+.tl{list-style:none;margin:0;padding:14px 16px 16px}
+.tl li{position:relative;padding:0 0 12px 28px}
+.tl li::before{content:"";position:absolute;left:7px;top:20px;bottom:-2px;width:2px;background:var(--line)}.tl li:last-child::before{display:none}
+.tl i{position:absolute;left:0;top:4px;width:16px;height:16px;border-radius:50%;background:var(--sup)}.tl i.v{background:var(--ok)}.tl i.m{background:var(--err)}
+.tl .row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.tl small{color:var(--mut);font-size:13px}.tl .bad{font-weight:600}
+.empty{padding:40px 20px;text-align:center;color:var(--mut)}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+@media(max-width:1000px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--bg);padding:16px 18px}.kpi span{font-size:13px;color:var(--mut)}
+.kpi b{display:block;font:700 clamp(26px,3vw,34px)/1.15 "IBM Plex Sans Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi em{font-style:normal;font-size:13px}.good{color:var(--ok)}.bad{color:var(--err)}
+.bars .b{display:grid;grid-template-columns:10.5em minmax(0,1fr) 7.5em;gap:10px;align-items:center;padding:5px 0;font-size:14px}
+.bars .t{height:20px;background:var(--bg);border-radius:4px;overflow:hidden}.bars .t div{height:100%;background:var(--acc);border-radius:4px}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lnk{background:none;border:0;padding:0;color:var(--sup);font:500 14px "IBM Plex Mono",monospace;cursor:pointer;text-decoration:underline;min-height:28px;text-align:left}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font:600 13px Inter,sans-serif;color:var(--mut);padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sel td{background:color-mix(in srgb,var(--acc) 9%,transparent)}
+.head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:10px}.head select,.head input{max-width:300px}
+details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;font:600 18px "IBM Plex Sans Condensed",sans-serif;min-height:32px}
+#nl{display:none;margin-top:14px;padding:16px;border:2px dashed var(--acc);border-radius:12px;background:var(--bg)}
+.lbls{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}
+.lbl{background:#fff;color:#111;border:1.5px dashed #777;border-radius:8px;padding:12px 14px}
+.lbl b{font:700 16px "IBM Plex Sans Condensed",sans-serif;display:block}.lbl span{display:block;font-size:13px;color:#333}.lbl svg{display:block;width:100%;height:auto;margin-top:6px}.lbl.used{opacity:.55}
+.pt input{min-height:38px;padding:6px 8px;margin:0;font-size:15px}.pt td{padding:6px}.pt .del{min-height:38px;padding:4px 10px}
+.scroll{overflow-x:auto}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+.hide{display:none!important}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.bars .b{grid-template-columns:8em minmax(0,1fr) 6.5em}.rk{grid-template-columns:34px minmax(0,1fr) auto;gap:8px}.rk .n{font-size:24px}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header class="band top"><div class="wrap toprow">
+  <div><h1>¿Qué espárrago vender primero?</h1>
+  <p class="small" id="dbst" style="margin:0 0 6px;font-weight:600"></p>
+  <p class="lead" id="sum">Escanea cada lote al recibirlo, al moverlo y al venderlo. El sistema ordena la salida según la vida útil que le queda.</p></div>
+  <div><button class="btn xl" id="bXls" type="button">Exportar a Excel</button><p class="small mut" id="xm" style="margin:6px 0 0;max-width:34ch"></p></div>
+</div></header>
+
+<main>
+<section class="band"><div class="wrap grid">
+  <div class="card">
+    <h2>Escanear</h2>
+    <div class="acts" id="acts" role="group" aria-label="Acción"></div>
+    <form id="sf" class="scan" autocomplete="off"><input id="si" placeholder="Escanea el código del lote…" aria-label="Código de barras del lote"><div class="laser"></div></form>
+    <label class="cam" for="cami"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Escanear con la cámara del celular<input id="cami" type="file" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0"></label>
+    <p class="small mut" style="margin:6px 0 0">Foto de cerca, código horizontal, nítido y sin reflejos. <span id="camst"></span></p>
+    <div id="fl" class="flash" role="status" aria-live="polite">Elige la acción y escanea. Con lector USB solo dispara.</div>
+    <div class="fields">
+      <div id="wq"><label for="fq">Calidad al recibir</label><select id="fq"><option>Buena</option><option>Regular</option><option>Mala</option></select></div>
+      <div id="wk"><label for="fk" id="fkl">Kg</label><input id="fk" type="number" min="0" step="0.1" inputmode="decimal"></div>
+      <div id="wm"><label for="fm" id="fml">Merma (kg)</label><input id="fm" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0"></div>
+      <div id="wmo"><label for="fmot">Motivo de merma</label><select id="fmot"></select></div>
+      <div><label for="ft">Temperatura (°C)</label><input id="ft" type="number" step="0.1" inputmode="decimal" placeholder="—"></div>
+      <div><label for="fw">Responsable</label><input id="fw" placeholder="Operador"></div>
+    </div>
+    <div class="btns">
+      <button class="btn pri" id="bReg" type="button">Registrar</button>
+      <button class="btn" id="bSimR" type="button">Simular recepción</button>
+      <button class="btn" id="bSim" type="button">Simular movimiento</button>
+      <button class="btn" id="bUndo" type="button">Deshacer</button>
+    </div>
+    <div id="nl">
+      <h3>Recibir lote: <span class="mono" id="nlc"></span></h3>
+      <p class="small mut" style="margin:4px 0 10px">Este código no tiene etiqueta generada. Completa los datos de la recepción.</p>
+      <div class="fields">
+        <div style="grid-column:1/-1"><label for="nprod">Producto</label><select id="nprod"></select></div>
+        <div><label for="nprov">Proveedor</label><input id="nprov"></div>
+        <div><label for="nk">Kg recibidos</label><input id="nk" type="number" min="1" step="0.1" inputmode="decimal"></div>
+        <div><label for="nj">Jabas</label><input id="nj" type="number" min="0" inputmode="numeric"></div>
+        <div><label for="nh">Fecha de cosecha (si la sabes)</label><input id="nh" type="date"></div>
+      </div>
+      <div class="btns"><button class="btn pri" id="bCreate" type="button">Recibir lote</button><button class="btn" id="bCancel" type="button">Cancelar</button></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="head"><div><h2 style="margin:0">Orden de salida</h2><p class="small mut" style="margin:2px 0 0">Primero el que tiene menos vida útil. Vida restante estimada en días.</p></div><select id="pf" aria-label="Filtrar por producto"></select></div>
+    <ol class="rank" id="rank"></ol>
+  </div>
+</div></section>
+
+<section class="band pt0"><div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <p class="small mut" style="margin:8px 0 0">Datos de ejemplo. La vida restante es una estimación con los supuestos de «Cómo se calcula».</p>
+</div></section>
+
+<section class="band pt0"><div class="wrap grid">
+  <div id="det"></div>
+  <div class="card"><h2>¿Dónde y por qué se pierde?</h2><div class="two"><div><p class="small mut" style="margin:0 0 6px">Por motivo</p><div class="bars" id="bars2"></div></div><div><p class="small mut" style="margin:0 0 6px">Por ubicación</p><div class="bars" id="bars"></div></div></div></div>
+</div></section>
+
+<section class="band pt0"><div class="wrap">
+  <div class="head"><h2 style="margin:0">Registro de escaneos</h2><span class="small mut" id="logn"></span></div>
+  <div class="scroll"><table class="stack" id="lg"><thead><tr><th>Fecha y hora</th><th>Código</th><th>Producto</th><th>Acción</th><th class="num">Kg vendidos</th><th class="num">Merma kg</th><th class="num">Saldo kg</th><th class="num">°C</th><th>Orden</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band pt0"><div class="wrap">
+  <div class="head"><h2 style="margin:0">Todos los lotes</h2><input id="q" type="search" placeholder="Buscar código, producto o proveedor" aria-label="Buscar lotes"></div>
+  <table class="stack" id="tb"><thead><tr><th>Código</th><th>Producto</th><th>Proveedor</th><th>Recibido</th><th>Calidad</th><th>Ubicación</th><th class="num">Saldo kg</th><th class="num">Vendido kg</th><th class="num">Merma</th><th>Estado</th></tr></thead><tbody></tbody></table>
+</div></section>
+
+<section class="band pt0" id="etiquetas"><div class="wrap grid">
+  <div class="card">
+    <h2>Lista de productos</h2>
+    <p class="small mut" style="margin:-6px 0 10px">El N° va al inicio del código de barras. «Vida en frío» son los días que dura desde que lo recibes, si no sabes la fecha de cosecha.</p>
+    <div class="scroll"><table class="pt" id="pt"><thead><tr><th>N°</th><th>Producto</th><th>Calibre</th><th class="num">S/ por kg</th><th class="num">Vida en frío (días)</th><th class="num">Vida desde cosecha (días)</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="btns"><button class="btn" id="bAddP" type="button">Agregar producto</button></div>
+  </div>
+  <div class="card">
+    <h2>Generar etiquetas de recepción</h2>
+    <p class="small mut" style="margin:-6px 0 10px">El código se crea solo: producto + fecha + correlativo. Al escanearla en «Recepción», el lote entra con todos estos datos.</p>
+    <div class="fields">
+      <div style="grid-column:1/-1"><label for="gp">Producto</label><select id="gp"></select></div>
+      <div><label for="gf">Proveedor</label><input id="gf" value="Proveedor Demo"></div>
+      <div><label for="gn">N° de etiquetas</label><input id="gn" type="number" min="1" max="60" value="6"></div>
+      <div><label for="gk">Kg por lote</label><input id="gk" type="number" min="1" step="0.1" value="120"></div>
+      <div><label for="gj">Jabas por lote</label><input id="gj" type="number" min="0" value="10"></div>
+      <div><label for="gv">Variar el peso ±%</label><input id="gv" type="number" min="0" max="50" value="10"></div>
+      <div><label for="gh">Fecha de cosecha (opcional)</label><input id="gh" type="date"></div>
+    </div>
+    <div class="btns"><button class="btn pri" id="bGen" type="button">Generar etiquetas</button><button class="btn" id="bPdf" type="button">Descargar PDF para imprimir</button></div>
+    <p class="small mut" id="gm" style="margin:8px 0 0"></p>
+  </div>
+</div>
+<div class="wrap"><div class="head" style="margin-top:18px"><h3>Etiquetas generadas</h3><span class="small mut" id="gc"></span></div><div class="lbls" id="lbls"></div></div></section>
+
+<section class="band pt0"><div class="wrap">
+  <details><summary>Cómo se calcula la vida restante</summary>
+    <p>Como no siempre se conoce la fecha de cosecha, el punto de partida es la <b>recepción</b>:</p>
+    <ul>
+      <li><b>Vida inicial</b> = «vida en frío» del producto. Si la etiqueta o tú indican la fecha de cosecha, se usa «vida desde cosecha» menos los días que ya pasaron hasta la recepción.</li>
+      <li><b>Calidad al recibir</b>: Buena cuenta el 100% de esa vida, Regular el 70% y Mala el 40%.</li>
+      <li><b>Temperatura</b>: cada día a la temperatura máxima o menos consume 1 día; entre esa y 10 °C consume 2,5 días; sobre 10 °C, 5 días. Si no se anota la temperatura, se asume la de cada ubicación (abajo).</li>
+      <li><b>Estado</b>: 1 día o menos = vender hoy; hasta 3 días = vender primero; 0 o menos = revisar calidad antes de vender.</li>
+    </ul>
+    <div class="fields" style="margin-top:12px">
+      <div><label for="ctm">Temperatura máx. ideal (°C)</label><input id="ctm" type="number" step="0.5"></div>
+      <div><label for="ctr">Temperatura asumida en recepción (°C)</label><input id="ctr" type="number" step="0.5"></div>
+      <div><label for="ctc">Temperatura asumida en cámara (°C)</label><input id="ctc" type="number" step="0.5"></div>
+      <div><label for="cte">Temperatura asumida en exhibición (°C)</label><input id="cte" type="number" step="0.5"></div>
+      <div><label for="ctl">Tolerancia para avisar venta fuera de orden (días)</label><input id="ctl" type="number" step="0.5" min="0"></div>
+      <div><label for="cb">Merma de referencia sin sistema (%)</label><input id="cb" type="number" step="0.5" min="0"></div>
+      <div><label for="cm">Minutos por registro manual</label><input id="cm" type="number" step="0.5" min="0"></div>
+    </div></details>
+  <details><summary>Qué códigos lee</summary>
+    <ul>
+      <li><b>Etiqueta generada aquí</b> (12 dígitos, por ejemplo <span class="mono">022611300001</span>): el lote entra con producto, proveedor, kg y jabas.</li>
+      <li><b>GS1-128</b> del proveedor, con <span class="mono">(10)</span> lote, <span class="mono">(11)</span> o <span class="mono">(13)</span> fecha y <span class="mono">(3102)</span> peso: usa esa fecha como cosecha o empaque.</li>
+      <li><b>Cualquier otro código</b> (Code 128, EAN, QR…): te pide los datos de recepción.</li>
+      <li>Con lector USB o Bluetooth funciona como teclado; con el celular, usa el botón naranja.</li>
+    </ul></details>
+  <details><summary>Demo, respaldo y otras opciones</summary>
+    <div class="btns"><button class="btn" id="bEmpty" type="button">Vaciar lotes para una demo desde cero</button><button class="btn" id="bReset" type="button">Restaurar datos de ejemplo</button><button class="btn" id="bTsv" type="button">Copiar movimientos para pegar en Excel</button><button class="btn" id="bJson" type="button">Ver respaldo JSON</button><button class="btn" id="bLoad" type="button">Cargar JSON pegado</button></div>
+    <textarea id="io" rows="6" class="mono small" style="margin-top:10px" aria-label="Respaldo de datos"></textarea>
+    <p class="small mut" id="iom"></p></details>
+</div></section>
+</main>
+
+<script>
+{
+const ACT=[['rec','Recepción'],['cam','Cámara de frío'],['exh','Exhibición'],['ven','Venta'],['mer','Merma / descarte']],AN=Object.fromEntries(ACT),MOVE=['rec','cam','exh'];
+const MOT=['Deshidratación','Pudrición / hongos','Espigado (punta abierta)','Amarillamiento','Quebrado / daño mecánico','Ruptura de frío','Diferencia de pesaje','Otro'];
+const QF={Buena:1,Regular:.7,Mala:.4};
+const H=36e5,D=24*H,KEY='traza-esp-v2';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r1=x=>Math.round(x*10)/10,n1=x=>(+x).toLocaleString('es-PE',{maximumFractionDigits:1});
+const sol=x=>'S/ '+Math.round(x).toLocaleString('es-PE');
+const ft=t=>new Date(t).toLocaleString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const fs=t=>new Date(t).toLocaleString('es-PE',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+const fdd=t=>new Date(t).toLocaleDateString('es-PE',{day:'2-digit',month:'short'});
+const PROD=()=>[['01','Espárrago verde Jumbo','Jumbo',11,12,18],['02','Espárrago verde XL','XL',9.5,12,18],['03','Espárrago verde Large','Large',8.5,12,18],['04','Espárrago verde Standard','Standard',7,10,16],['05','Espárrago verde puntas','Small',5.5,8,14],['06','Espárrago blanco XL','XL',10,10,16]].map(a=>({id:a[0],name:a[1],cal:a[2],price:a[3],life:a[4],lifeH:a[5]}));
+
+function seed(){const now=Date.now(),P=PROD(),L=[];
+  const mk=(code,pid,prov,q,hDays,kg0,ev)=>{const p=P.find(x=>x.id===pid),e=ev.map(x=>({a:x[0],t:now-x[1]*H,kg:x[2]||0,merma:x[3]||0,mot:x[3]?MOT[x[4]]:'',temp:x[5]??null,who:x[6]||'Almacén',fefo:!!x[7]}));
+    L.push({code,pid,name:p.name,cal:p.cal,price:p.price,life:p.life,lifeH:p.lifeH,prov,q,harvest:hDays==null?null:e[0].t-hDays*D,kg0,jabas:Math.round(kg0/12),events:e});};
+  mk('012611220001','01','Agrícola Sol','Buena',null,240,[['rec',200,0,0,0,9],['cam',198,0,0,0,2],['exh',120,0,0,0,6],['ven',110,100],['ven',90,80,0,0,null,'Caja 1',true],['ven',70,52,8,0]]);
+  mk('022611240003','02','Agrícola Sol','Regular',null,360,[['rec',150,0,0,0,9],['cam',148,0,6,6,2],['exh',30,0,0,0,7],['ven',20,120,0,0,null,'Caja 2'],['mer',8,0,8,0]]);
+  mk('012611250001','01','Fundo San José','Buena',2,300,[['rec',120,0,0,0,8],['cam',118,0,0,0,2],['ven',24,60,0,0,null,'Caja 1']]);
+  mk('032611260002','03','Proveedor Norte','Mala',null,300,[['rec',96,0,0,0,11],['cam',95,0,12,3,2]]);
+  mk('022611270001','02','Fundo San José','Buena',null,420,[['rec',72,0,0,0,8],['cam',71,0,0,0,2],['ven',10,50,0,0,null,'Caja 2',true]]);
+  mk('042611280004','04','Agrícola Sol','Buena',null,200,[['rec',48,0,0,0,8],['cam',47,0,0,0,2],['exh',12,0,0,0,5],['ven',6,40,0,0,null,'Caja 1']]);
+  mk('052611290002','05','Proveedor Norte','Regular',null,150,[['rec',30,0,0,0,12],['cam',27,0,4,0,5]]);
+  mk('022611300001','02','Fundo San José','Buena',3,360,[['rec',5,0,0,0,7],['cam',4,0,0,0,2]]);
+  return {lots:L,products:P,labels:{},batch:[],seq:0,act:'rec',cfg:{tmax:4,trec:8,tcam:2,texh:6,tol:.5,base:12,min:3},sel:'022611240003',hist:[]};}
+
+let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!Array.isArray(S.lots))S=seed();
+S.hist=S.hist||[];S.products=Array.isArray(S.products)?S.products:PROD();S.labels=S.labels||{};S.batch=S.batch||[];S.seq=S.seq||0;S.act=S.act||'rec';
+let DB=null,RO=false;const LKEY=KEY+'-vista';
+const save=()=>{try{localStorage.setItem(DB?LKEY:KEY,JSON.stringify(DB?{act:S.act,batch:S.batch,sel:S.sel,seq:S.seq}:S))}catch(e){}};
+/* datos compartidos: cada lote es un documento; productos y ajustes, un documento cada uno */
+const lid=c=>String(c).replace(/[^A-Za-z0-9_\-~:@+]/g,'_').slice(0,150)||'x';
+const WQ={};let dbMode='local';
+function setSt(m){dbMode=m;const t={local:'Datos guardados solo en este navegador.',loading:'Conectando con los datos compartidos…',live:'● Datos compartidos en vivo: quien abra este link ve y registra los mismos lotes.',stale:'No se pudo conectar todavía con los datos compartidos. Revisa internet.',ro:'● Datos compartidos en vivo · tu acceso es de solo lectura.'}[m];
+  const el=$('dbst');el.textContent=t;el.style.color=m==='live'?'var(--ok)':m==='stale'?'var(--err)':'var(--mut)';}
+function dbErr(e){const c=e&&e.code;if(c==='invalid_argument'){RO=true;setSt('ro');flash('err','No se guardó: tu acceso es de solo lectura. Pide al dueño acceso de Colaborador.');}
+  else if(c==='quota_exceeded')flash('err','Se llenó el espacio de datos compartidos. Vacía lotes antiguos.');
+  else if(c==='revoked'){setSt('stale');}else flash('err','No se pudo guardar en los datos compartidos. Revisa la conexión e inténtalo de nuevo.');}
+const qrun=(path,fn)=>{if(!DB)return;WQ[path]=(WQ[path]||Promise.resolve()).then(()=>fn().catch(e=>e&&e.code==='unavailable'?new Promise(r=>setTimeout(r,600+Math.random()*800)).then(fn):Promise.reject(e))).catch(dbErr);};
+const putLot=l=>qrun('lots/'+lid(l.code),()=>DB.doc('lots/'+lid(l.code)).set(JSON.parse(JSON.stringify(l))));
+const delLot=c=>qrun('lots/'+lid(c),()=>DB.doc('lots/'+lid(c)).delete());
+const putProducts=()=>qrun('config/products',()=>DB.doc('config/products').set({list:JSON.parse(JSON.stringify(S.products))}));
+let cfgT=0;const putCfg=()=>{clearTimeout(cfgT);cfgT=setTimeout(()=>qrun('config/settings',()=>DB.doc('config/settings').set({...S.cfg})),700);};
+const putLabel=c=>qrun('labels/'+lid(c),()=>DB.doc('labels/'+lid(c)).set(JSON.parse(JSON.stringify(S.labels[c]))));
+const canW=()=>{if(RO){flash('err','Tu acceso es de solo lectura. Pide al dueño acceso de Colaborador para registrar.');return false;}return true;};
+const find=c=>S.lots.find(l=>l.code===c);
+const sold=l=>l.events.reduce((a,e)=>a+(e.a==='ven'?+e.kg||0:0),0),mer=l=>l.events.reduce((a,e)=>a+(+e.merma||0),0);
+const stock=l=>r1(l.kg0-sold(l)-mer(l)),recT=l=>l.events[0].t;
+const loc=l=>{const m=l.events.filter(e=>MOVE.includes(e.a));return m[m.length-1].a;};
+const rate=t=>t<=S.cfg.tmax?1:t<=10?2.5:5;
+const defT=a=>a==='rec'?S.cfg.trec:a==='cam'?S.cfg.tcam:S.cfg.texh;
+function rem(l,now=Date.now()){const qf=QF[l.q]??1;
+  let b=l.harvest?(l.lifeH-(recT(l)-l.harvest)/D)*qf:l.life*qf;
+  const m=l.events.filter(e=>MOVE.includes(e.a)),end=stock(l)>0?now:l.events[l.events.length-1].t;
+  m.forEach((e,i)=>{const t1=i<m.length-1?m[i+1].t:end;if(t1>e.t)b-=(t1-e.t)/D*rate(e.temp??defT(e.a));});
+  return b;}
+const stOf=d=>d<=0?['Revisar calidad','err']:d<=1?['Vender hoy','err']:d<=3?['Vender primero','warn']:['En buen estado','ok'];
+function todo(l,d){const L=loc(l);
+  if(d<=0)return'Revisar antes de vender. Si está bien, oferta inmediata; si no, descartar.';
+  if(d<=1)return L==='exh'?'Vender hoy: al frente de la exhibición y considerar oferta.':'Pasar a exhibición ahora y vender hoy.';
+  if(d<=3)return L==='exh'?'Siguiente en venderse.':'Siguiente en pasar a exhibición.';
+  return L==='exh'?'Puede volver a cámara si la exhibición no está refrigerada.':'Mantener en cámara de frío.';}
+const active=()=>S.lots.filter(l=>stock(l)>0).map(l=>({l,d:rem(l)})).sort((a,b)=>a.d-b.d);
+function better(l){const d=rem(l);return active().filter(x=>x.l!==l&&x.l.pid===l.pid&&x.d<d-S.cfg.tol)[0]||null;}
+
+/* lectura de códigos */
+const ymd=s=>new Date(2000+ +s.slice(0,2),+s.slice(2,4)-1,+s.slice(4,6)||1,12).getTime();
+const norm=s=>{s=s.replace(/'/g,'-');if(/^\)\d{2,4}=/.test(s))s=s.replace(/\)/g,'(').replace(/=/g,')');return s;};
+function gs1(raw){const o={};let s=raw.replace(/^\]C1/,'');
+  if(s.startsWith('(')){for(const m of s.matchAll(/\((\d{2,4})\)([^(]+)/g))o[m[1]]=m[2].trim();}
+  else if(/^(01|02|10|11|13|17)\d/.test(s)&&s.length>16){const FX={'01':14,'02':14,'11':6,'13':6,'15':6,'17':6};let i=0,g=0;
+    while(i<s.length&&g++<12){if(s[i]==='\x1d'){i++;continue;}const ai=s.slice(i,i+2);
+      if(FX[ai]){o[ai]=s.slice(i+2,i+2+FX[ai]);i+=2+FX[ai];}
+      else if(/^31\d\d$/.test(s.slice(i,i+4))){o[s.slice(i,i+4)]=s.slice(i+4,i+10);i+=10;}
+      else if(ai==='10'||ai==='21'){let j=s.indexOf('\x1d',i+2);if(j<0)j=s.length;o[ai]=s.slice(i+2,j);i=j;}else break;}}
+  if(!o['10']&&!o['01'])return null;
+  const r={code:(o['10']||o['01']).toUpperCase(),info:{}},w=Object.keys(o).find(k=>/^310\d$/.test(k));
+  if(w)r.info.kg=+o[w]/10**(+w[3]);const fd=o['11']||o['13'];if(fd)r.info.harvest=ymd(fd);return r;}
+function parse(raw){raw=norm(raw);
+  if(/^\d{12}$/.test(raw)&&S.labels[raw])return{code:raw,info:{...S.labels[raw]}};
+  if(/^\d{12}$/.test(raw)){const p=S.products.find(x=>x.id===raw.slice(0,2));if(p)return{code:raw,info:{pid:p.id}};}
+  return gs1(raw)||{code:raw.toUpperCase(),info:{}};}
+
+/* acciones */
+function flash(k,t){const f=$('fl');f.className='flash '+k;f.textContent=t;}
+function drawActs(){$('acts').innerHTML=ACT.map(([k,n])=>`<button type="button" data-a="${k}" aria-pressed="${S.act===k}">${n}</button>`).join('');
+  const A=S.act;$('wq').classList.toggle('hide',A!=='rec');$('wk').classList.toggle('hide',!['ven','cam','exh'].includes(A));
+  $('wm').classList.toggle('hide',A==='rec');$('wmo').classList.toggle('hide',A==='rec');
+  $('fkl').textContent=A==='ven'?'Kg vendidos (vacío = todo el saldo)':'Peso actual (opcional)';$('fml').textContent=A==='mer'?'Kg de merma':'Merma (kg)';}
+const tempV=()=>$('ft').value===''?null:+$('ft').value;
+function receive(code,d){const p=S.products.find(x=>x.id===d.pid)||{};
+  if(!(d.kg>0))return flash('err','Faltan los kg recibidos.');
+  S.lots.unshift({code,pid:p.id||'',name:d.name||p.name||'Espárrago',cal:d.cal||p.cal||'',price:d.price??p.price??0,life:d.life||p.life||10,lifeH:d.lifeH||p.lifeH||16,prov:d.prov||'—',q:$('fq').value,harvest:d.harvest||null,kg0:r1(d.kg),jabas:+d.jabas||0,
+    events:[{a:'rec',t:Date.now(),kg:0,merma:0,mot:'',temp:tempV(),who:$('fw').value||'Recepción',fefo:false}]});
+  S.hist.push({code,created:true});S.sel=code;save();putLot(S.lots[0]);$('nl').style.display='none';
+  const l=find(code),d2=rem(l);flash('ok',`Recibido ${code}: ${l.name} · ${n1(l.kg0)} kg · calidad ${l.q} · vida estimada ${n1(d2)} días.`);render();}
+let pend=null;
+function scan(raw){raw=String(raw||'').trim();$('si').value='';if(!raw||!canW())return;const p=parse(raw),l=find(p.code),A=S.act;
+  if(!l){if(A!=='rec')return flash('err',`Código leído: ${p.code}. Este lote no ha sido recibido: elige «Recepción» y escanéalo primero.`);
+    if(p.info.kg)return receive(p.code,p.info);
+    pend=p;$('nlc').textContent=p.code;if(p.info.pid)$('nprod').value=p.info.pid;['nprov','nk','nj','nh'].forEach(i=>$(i).value='');
+    if(p.info.harvest)$('nh').value=new Date(p.info.harvest).toISOString().slice(0,10);
+    $('nl').style.display='block';flash('warn',`Código leído: ${p.code}. Completa los datos de recepción abajo.`);$('nprov').focus();return;}
+  S.sel=l.code;
+  if(A==='rec'){save();render();return flash('err',`${l.code} ya fue recibido (${fs(recT(l))})`);}
+  const s=stock(l);if(s<=0){save();render();return flash('err',`${l.code} está agotado (saldo 0 kg).`);}
+  let m=Math.max(0,+$('fm').value||0),kg=0;
+  if((A==='cam'||A==='exh')&&$('fk').value!==''){const w=+$('fk').value;if(w>s)return flash('err',`El peso (${n1(w)} kg) es mayor que el saldo (${n1(s)} kg).`);m=r1(s-w);}
+  if(A==='mer'&&!(m>0))return flash('err','Escribe los kg de merma antes de escanear.');
+  if(m>s)return flash('err',`La merma (${n1(m)} kg) supera el saldo (${n1(s)} kg).`);
+  if(A==='ven'){kg=$('fk').value===''?r1(s-m):+$('fk').value;if(!(kg>0)||kg+m>s+.001)return flash('err',`Kg vendidos no válidos. Saldo: ${n1(s)} kg.`);}
+  if((A==='cam'||A==='exh')&&loc(l)===A&&!m)return flash('warn',`${l.code} ya está en ${AN[A]}.`);
+  const b=(A==='ven'||A==='exh')?better(l):null;
+  l.events.push({a:A,t:Date.now(),kg,merma:m,mot:m?$('fmot').value:'',temp:tempV(),who:$('fw').value||'Operador',fefo:A==='ven'&&!!b});
+  S.hist.push({code:l.code});['fm','fk'].forEach(i=>$(i).value='');save();putLot(l);
+  const left=stock(l),msg=A==='ven'?`Venta ${l.code}: ${n1(kg)} kg · saldo ${n1(left)} kg`:A==='mer'?`Merma ${l.code}: ${n1(m)} kg · saldo ${n1(left)} kg`:`${l.code} → ${AN[A]} · saldo ${n1(left)} kg${m?` · merma ${n1(m)} kg`:''}`;
+  if(b)flash('warn',`${msg}. Atención: debió salir antes ${b.l.code} (le quedan ${n1(b.d)} días, a este ${n1(rem(l))}).`);else flash('ok',msg+'.');render();}
+
+function rows(){const out=[];S.lots.forEach(l=>{let s=l.kg0;l.events.forEach(e=>{s=r1(s-(e.a==='ven'?+e.kg||0:0)-(+e.merma||0));out.push({l,e,a:s});});});return out.sort((x,y)=>y.e.t-x.e.t);}
+
+function drawRank(){const f=$('pf').value,A=active().filter(x=>!f||x.l.pid===f);
+  $('rank').innerHTML=A.length?A.map((x,i)=>{const [st,k]=stOf(x.d),l=x.l;
+    return`<li><button type="button" class="rk ${k} ${l.code===S.sel?'sel':''}" data-c="${esc(l.code)}"><span class="n">${i+1}</span>
+    <div><b>${esc(l.name)}</b> <span class="mono small">${esc(l.code)}</span><small>${n1(stock(l))} kg · ${AN[loc(l)]} · recibido hace ${n1((Date.now()-recT(l))/D)} d · calidad ${esc(l.q)}</small>
+    <div class="life"><div style="width:${Math.max(3,Math.min(100,x.d/12*100))}%"></div></div><span class="todo">${esc(todo(l,x.d))}</span></div>
+    <span class="d">${x.d<=0?'0':n1(x.d)}<br><small>días · ${st}</small></span></button></li>`;}).join(''):'<li class="empty">No hay lotes con saldo. Escanea una recepción.</li>';}
+
+function detail(){const l=find(S.sel),el=$('det');
+  if(!l){el.innerHTML='<div class="tag"><div class="empty">Escanea o toca un lote para ver su historial.</div></div>';return;}
+  const s=stock(l),d=rem(l),[st,k]=s>0?stOf(d):['Agotado','mut'];let bal=l.kg0;
+  const items=l.events.map(e=>{bal=r1(bal-(e.a==='ven'?+e.kg||0:0)-(+e.merma||0));const hot=MOVE.includes(e.a)&&e.temp!=null&&e.temp>S.cfg.tmax;
+    return`<li><i class="${e.a==='ven'?'v':e.a==='mer'?'m':''}"></i><div class="row"><b>${AN[e.a]}${e.a==='ven'?` · ${n1(e.kg)} kg`:''}</b><small>${esc(fs(e.t))}</small></div>
+    <small>${esc(e.who)}${e.temp!=null?` · <span class="${hot?'bad':''}">${esc(n1(e.temp))} °C</span>`:''} · saldo ${n1(bal)} kg${e.fefo?' · <span class="bad">vendido fuera de orden</span>':''}</small>
+    ${+e.merma?`<div class="small bad">Merma ${n1(e.merma)} kg · ${esc(e.mot)} · ${sol(e.merma*l.price)}</div>`:''}</li>`;}).join('');
+  el.innerHTML=`<div class="tag"><div class="tag-h"><b>${esc(l.name)}</b><span class="mono">${esc(l.code)}</span></div>
+    <div class="tag-m"><div><span>Proveedor</span><strong>${esc(l.prov)}</strong><br><span>Recibido ${esc(fs(recT(l)))} · ${esc(l.jabas)} jabas</span></div>
+    <div><span>Recibido → saldo</span><strong>${n1(l.kg0)} → ${n1(s)} kg</strong><br><span>Calidad ${esc(l.q)}${l.harvest?` · cosecha ${esc(fdd(l.harvest))}`:''}</span></div>
+    <div><span>Vida restante</span><strong class="${k==='err'?'bad':''}">${s>0?n1(Math.max(0,d))+' días':'—'}</strong><br><span class="pill ${k}">${st}</span></div></div>
+    ${s>0?`<p class="small" style="margin:12px 16px 0"><b>Qué hacer:</b> ${esc(todo(l,d))}</p>`:''}<ol class="tl">${items}</ol></div>`;}
+
+function render(){const c=S.cfg,L=S.lots,R=rows(),A=active();
+  const stk=A.reduce((a,x)=>a+stock(x.l),0),hoy=A.filter(x=>x.d<=1),hoyKg=hoy.reduce((a,x)=>a+stock(x.l),0);
+  const rec=L.reduce((a,l)=>a+l.kg0,0),mk=L.reduce((a,l)=>a+mer(l),0),loss=L.reduce((a,l)=>a+mer(l)*l.price,0),pct=rec?mk/rec*100:0;
+  const V=R.filter(r=>r.e.a==='ven'),bad=V.filter(r=>r.e.fefo).length,fefo=V.length?(V.length-bad)/V.length*100:null;
+  const hs=R.length*Math.max(0,c.min*60-10)/3600;
+  $('kpis').innerHTML=[
+    ['Vender hoy',n1(hoyKg)+' kg',`<em class="${hoy.length?'bad':'good'}">${hoy.length} lote(s) con 1 día o menos</em>`],
+    ['Stock en almacén',n1(stk)+' kg',`<em class="mut">${A.length} lote(s) con saldo</em>`],
+    ['Ventas en orden',fefo==null?'—':n1(fefo)+'%',`<em class="${bad?'bad':'good'}">${bad} de ${V.length} ventas fuera de orden</em>`],
+    ['Merma',n1(pct)+'%',`<em class="${pct<=c.base?'good':'bad'}">${n1(mk)} kg · ${sol(loss)} · referencia ${c.base}%</em>`],
+    ['Tiempo de registro ahorrado',n1(hs)+' h',`<em class="mut">${R.length} escaneos vs. ${c.min} min a mano c/u</em>`]
+  ].map(k=>`<div class="kpi"><span>${k[0]}</span><b>${k[1]}</b>${k[2]}</div>`).join('');
+  drawRank();detail();
+  $('lg').tBodies[0].innerHTML=R.slice(0,12).map(r=>`<tr><td style="white-space:nowrap">${esc(fs(r.e.t))}</td><td><button type="button" class="lnk" data-c="${esc(r.l.code)}">${esc(r.l.code)}</button></td><td>${esc(r.l.name)}</td><td>${AN[r.e.a]}</td><td class="num">${r.e.a==='ven'?n1(r.e.kg):''}</td><td class="num ${+r.e.merma?'bad':''}">${+r.e.merma?n1(r.e.merma):''}</td><td class="num">${n1(r.a)}</td><td class="num">${r.e.temp==null?'':esc(n1(r.e.temp))}</td><td>${r.e.fefo?'<span class="pill err">Fuera de orden</span>':''}</td></tr>`).join('')||'<tr><td colspan="9" class="mut">Sin escaneos todavía.</td></tr>';
+  $('logn').textContent=`Últimos ${Math.min(12,R.length)} de ${R.length}. El Excel trae todos.`;
+  const bar=(id,arr)=>{const mx=Math.max(1,...arr.map(b=>b.k));$(id).innerHTML=arr.length?arr.map(b=>`<div class="b"><span>${esc(b.s)}</span><div class="t"><div style="width:${b.k/mx*100}%"></div></div><span class="v">${n1(b.k)} kg · ${sol(b.v)}</span></div>`).join(''):'<p class="mut small">Sin merma registrada.</p>';};
+  const agg=f=>{const x=R.filter(f);return{k:x.reduce((a,r)=>a+(+r.e.merma||0),0),v:x.reduce((a,r)=>a+(+r.e.merma||0)*r.l.price,0)};};
+  bar('bars2',MOT.map(s=>({s,...agg(r=>r.e.mot===s)})).filter(b=>b.k>0).sort((a,b)=>b.k-a.k));
+  bar('bars',ACT.filter(a=>a[0]!=='rec').map(([k,n])=>({s:n,...agg(r=>r.e.a===k)})).filter(b=>b.k>0));
+  const q=$('q').value.trim().toLowerCase();
+  $('tb').tBodies[0].innerHTML=L.filter(l=>!q||(l.code+' '+l.name+' '+l.prov).toLowerCase().includes(q)).map(l=>{const s=stock(l),[st,k]=s>0?stOf(rem(l)):['Agotado','mut'];
+    return`<tr class="${l.code===S.sel?'sel':''}"><td><button type="button" class="lnk" data-c="${esc(l.code)}">${esc(l.code)}</button></td><td>${esc(l.name)}</td><td>${esc(l.prov)}</td><td style="white-space:nowrap">${esc(fs(recT(l)))}</td><td>${esc(l.q)}</td><td>${s>0?AN[loc(l)]:'—'}</td><td class="num">${n1(s)}</td><td class="num">${n1(sold(l))}</td><td class="num">${n1(mer(l)/l.kg0*100)}%</td><td><span class="pill ${k}">${st}</span></td></tr>`;}).join('')||'<tr><td colspan="10" class="mut">Ningún lote coincide.</td></tr>';
+  $('sum').textContent=`${A.length} lotes en almacén · ${n1(stk)} kg · ${hoy.length?`${hoy.length} lote(s) para vender hoy (${n1(hoyKg)} kg)`:'ningún lote urgente'}.`;
+  $('bUndo').disabled=!S.hist.length;drawLabels();}
+
+/* Excel */
+function book(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active();
+  const add=(n,aoa,w)=>{const ws=X.aoa_to_sheet(aoa);ws['!cols']=w.map(x=>({wch:x}));X.book_append_sheet(wb,ws,n);};
+  const rec=S.lots.reduce((a,l)=>a+l.kg0,0),mk=S.lots.reduce((a,l)=>a+mer(l),0),V=R.filter(r=>r.e.a==='ven');
+  add('Orden de salida',[['Orden','Código','Producto','Proveedor','Ubicación','Saldo kg','Vida restante (días)','Estado','Qué hacer','Recibido','Calidad'],
+    ...A.map((x,i)=>[i+1,x.l.code,x.l.name,x.l.prov,AN[loc(x.l)],stock(x.l),r1(Math.max(0,x.d)),stOf(x.d)[0],todo(x.l,x.d),ft(recT(x.l)),x.l.q])],[7,15,26,18,15,9,12,15,55,18,9]);
+  add('Resumen',[['Orden de salida del espárrago'],['Exportado',ft(Date.now())],[],['Lotes con saldo',A.length],['Kg en almacén',r1(A.reduce((a,x)=>a+stock(x.l),0))],['Kg para vender hoy',r1(A.filter(x=>x.d<=1).reduce((a,x)=>a+stock(x.l),0))],['Kg recibidos',r1(rec)],['Kg vendidos',r1(S.lots.reduce((a,l)=>a+sold(l),0))],['Kg de merma',r1(mk)],['Merma %',r1(rec?mk/rec*100:0)],['Pérdida por merma (S/)',Math.round(S.lots.reduce((a,l)=>a+mer(l)*l.price,0))],['Ventas registradas',V.length],['Ventas fuera de orden',V.filter(r=>r.e.fefo).length]],[28,22]);
+  add('Lotes',[['Código','Producto','Calibre','Proveedor','Recibido','Fecha cosecha','Calidad','Jabas','Kg recibidos','Kg vendidos','Merma kg','Merma %','Saldo kg','Ubicación','Vida restante (días)','Estado','Pérdida S/'],
+    ...S.lots.map(l=>{const s=stock(l),d=rem(l);return[l.code,l.name,l.cal,l.prov,ft(recT(l)),l.harvest?new Date(l.harvest).toLocaleDateString('es-PE'):'',l.q,l.jabas,l.kg0,r1(sold(l)),r1(mer(l)),r1(mer(l)/l.kg0*100),s,s>0?AN[loc(l)]:'',s>0?r1(Math.max(0,d)):'',s>0?stOf(d)[0]:'Agotado',Math.round(mer(l)*l.price)];})],[15,26,9,18,18,12,9,7,11,11,10,9,9,15,12,15,10]);
+  add('Movimientos',[['Fecha y hora','Código','Producto','Acción','Kg vendidos','Merma kg','Motivo','Saldo kg','Temperatura °C','Responsable','Fuera de orden'],
+    ...R.map(r=>[ft(r.e.t),r.l.code,r.l.name,AN[r.e.a],r.e.a==='ven'?+r.e.kg:'',+r.e.merma||'',r.e.mot,r.a,r.e.temp==null?'':r.e.temp,r.e.who,r.e.fefo?'Sí':''])],[18,15,26,16,11,10,24,10,13,13,13]);
+  add('Merma por motivo',[['Motivo','Kg','S/'],...MOT.map(s=>{const x=R.filter(r=>r.e.mot===s);return[s,r1(x.reduce((a,r)=>a+(+r.e.merma||0),0)),Math.round(x.reduce((a,r)=>a+(+r.e.merma||0)*r.l.price,0))];}).filter(x=>x[1]>0)],[26,10,10]);
+  add('Productos',[['N°','Producto','Calibre','S/ por kg','Vida en frío (días)','Vida desde cosecha (días)'],...S.products.map(p=>[p.id,p.name,p.cal,p.price,p.life,p.lifeH])],[6,28,10,10,16,20]);
+  add('Etiquetas',[['Código','Producto','Proveedor','Kg','Jabas','Generada','Recibida'],...Object.entries(S.labels).map(([k,v])=>[k,v.name,v.prov,v.kg,v.jabas,ft(v.t),find(k)?'Sí':'No'])],[15,26,18,8,7,18,10]);
+  return XLSX.write(wb,{bookType:'xlsx',type:'array'});}
+let DL=null;const bX=$('bXls');bX.disabled=true;$('xm').textContent='Preparando la descarga…';
+const LOCALDL={save:async({filename,data})=>{const ext=filename.split('.').pop(),T={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pdf:'application/pdf'};
+  const u=URL.createObjectURL(new Blob([data],{type:T[ext]||'application/octet-stream'})),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return{status:'saved'};}};
+(window.claude&&claude.use?claude.use('downloads'):Promise.resolve(LOCALDL)).then(d=>{DL=d;bX.disabled=false;
+  if(DL&&window.XLSX)$('xm').textContent='Incluye orden de salida, lotes, movimientos, merma, productos y etiquetas.';
+  else{bX.textContent='Copiar para Excel';$('xm').textContent='Aquí no se pueden descargar archivos: copia y pega en una hoja de Excel.';}}).catch(()=>{bX.disabled=false;});
+const tsv=()=>[['Fecha y hora','Código','Producto','Acción','Kg vendidos','Merma kg','Motivo','Saldo kg','Temperatura °C','Responsable','Fuera de orden'].join('\t'),...rows().reverse().map(r=>[ft(r.e.t),r.l.code,r.l.name,AN[r.e.a],r.e.a==='ven'?n1(r.e.kg):'',+r.e.merma?n1(r.e.merma):'',r.e.mot,n1(r.a),r.e.temp==null?'':n1(r.e.temp),r.e.who,r.e.fefo?'Sí':''].map(v=>String(v).replace(/[\t\n]/g,' ')).join('\t'))].join('\n');
+async function copyTsv(el){try{await navigator.clipboard.writeText(tsv());el.textContent='Copiado. Pégalo en Excel con Ctrl+V.';}catch(e){$('io').value=tsv();$('io').closest('details').open=true;$('io').select();el.textContent='Selecciona el texto del cuadro y cópialo.';}}
+bX.addEventListener('click',async()=>{if(!(DL&&window.XLSX))return copyTsv($('xm'));const d=new Date(),f=`orden-salida-esparrago-${d.toISOString().slice(0,10)}.xlsx`;
+  try{await DL.save({filename:f,data:book()});$('xm').textContent=`Descargado: ${f}`;}catch(e){$('xm').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar aquí. Usa «Copiar movimientos» en las opciones.';}});
+$('bTsv').addEventListener('click',()=>copyTsv($('iom')));
+
+/* productos y etiquetas */
+function drawProducts(){$('pt').tBodies[0].innerHTML=S.products.map((p,i)=>`<tr><td class="mono">${esc(p.id)}</td>
+  <td><input data-i="${i}" data-k="name" value="${esc(p.name)}" aria-label="Producto"></td><td><input data-i="${i}" data-k="cal" value="${esc(p.cal)}" aria-label="Calibre" style="width:90px"></td>
+  <td><input data-i="${i}" data-k="price" type="number" step="0.1" min="0" value="${esc(p.price)}" aria-label="Precio" style="width:80px;text-align:right"></td>
+  <td><input data-i="${i}" data-k="life" type="number" min="1" value="${esc(p.life)}" aria-label="Vida en frío" style="width:70px;text-align:right"></td>
+  <td><input data-i="${i}" data-k="lifeH" type="number" min="1" value="${esc(p.lifeH)}" aria-label="Vida desde cosecha" style="width:70px;text-align:right"></td>
+  <td><button type="button" class="btn del" data-del="${i}">Quitar</button></td></tr>`).join('')||'<tr><td colspan="7" class="mut">Sin productos.</td></tr>';
+  const o=S.products.map(p=>`<option value="${esc(p.id)}">${esc(p.id)} · ${esc(p.name)}</option>`).join(''),gv=$('gp').value,nv=$('nprod').value,fv=$('pf').value;
+  $('gp').innerHTML=o;$('nprod').innerHTML=o;$('pf').innerHTML='<option value="">Todos los productos</option>'+o;if(gv)$('gp').value=gv;if(nv)$('nprod').value=nv;$('pf').value=fv;}
+$('pt').addEventListener('change',e=>{const t=e.target;if(!t.dataset.k)return;if(!canW())return drawProducts();S.products[+t.dataset.i][t.dataset.k]=t.type==='number'?+t.value:t.value.trim();save();putProducts();drawProducts();});
+$('pt').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;if(!canW())return;S.products.splice(+b.dataset.del,1);save();putProducts();drawProducts();});
+$('bAddP').addEventListener('click',()=>{let n=1;while(S.products.some(p=>+p.id===n))n++;if(n>99||!canW())return;S.products.push({id:String(n).padStart(2,'0'),name:'Producto nuevo',cal:'XL',price:9,life:10,lifeH:16});save();putProducts();drawProducts();});
+function genLabels(p,prov,n,kg,jabas,vari,harvest,asBatch=true){const d=new Date(),ds=String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'),out=[];
+  for(let i=0;i<n;i++){let code;do{S.seq=(S.seq%9999)+1;code=p.id+ds+String(S.seq).padStart(4,'0');}while(S.labels[code]||find(code));
+    S.labels[code]={code,pid:p.id,name:p.name,cal:p.cal,price:p.price,life:p.life,lifeH:p.lifeH,prov,kg:r1(kg*(1+(Math.random()*2-1)*vari/100)),jabas,harvest,t:Date.now()};out.push(code);}
+  if(asBatch)S.batch=out;save();out.forEach(putLabel);return out;}
+function drawLabels(){const B=S.batch.filter(c=>S.labels[c]);$('gc').textContent=B.length?`${B.length} etiqueta(s) · ${B.filter(c=>find(c)).length} ya recibida(s)`:'';
+  $('lbls').innerHTML=B.length?B.map(c=>{const v=S.labels[c];return`<div class="lbl ${find(c)?'used':''}"><b>${esc(v.name)}</b><span>${esc(v.prov)}${v.harvest?' · cosecha '+esc(fdd(v.harvest)):''}</span><span>${n1(v.kg)} kg · ${esc(v.jabas)} jabas${find(c)?' · recibida':''}</span><svg data-bc="${esc(c)}"></svg></div>`;}).join(''):'<p class="mut">Aún no hay etiquetas. Elige un producto y pulsa «Generar etiquetas».</p>';
+  if(window.JsBarcode)$('lbls').querySelectorAll('svg[data-bc]').forEach(s=>{try{JsBarcode(s,s.dataset.bc,{format:'CODE128',width:2,height:70,fontSize:18,margin:8,background:'#ffffff',lineColor:'#000000'});}catch(e){}});}
+$('bGen').addEventListener('click',()=>{if(!canW())return;const p=S.products.find(x=>x.id===$('gp').value);if(!p)return $('gm').textContent='Elige un producto.';
+  const n=Math.min(60,Math.max(1,+$('gn').value||1)),kg=+$('gk').value;if(!(kg>0))return $('gm').textContent='Indica los kg por lote.';
+  const h=$('gh').value?new Date($('gh').value+'T12:00').getTime():null;
+  genLabels(p,$('gf').value.trim()||'Proveedor Demo',n,kg,+$('gj').value||0,Math.max(0,+$('gv').value||0),h);
+  $('gm').textContent=`${n} etiqueta(s) creadas. Escanéalas en «Recepción» desde la pantalla o imprime el PDF.`;drawLabels();});
+$('bPdf').addEventListener('click',async()=>{const B=S.batch.filter(c=>S.labels[c]);if(!B.length)return $('gm').textContent='Primero genera etiquetas.';
+  if(!window.jspdf||!window.JsBarcode)return $('gm').textContent='No se pudo cargar el generador de PDF.';
+  if(!DL)return $('gm').textContent='Aquí no se pueden descargar archivos. Escanea las etiquetas desde la pantalla.';
+  const doc=new jspdf.jsPDF({unit:'mm',format:'a4'}),W=95,Hh=55;
+  B.forEach((c,i)=>{const v=S.labels[c],j=i%10;if(i&&!j)doc.addPage();const x=10+(j%2)*W,y=10+Math.floor(j/2)*Hh;
+    doc.setLineDashPattern([1.5,1.5],0);doc.setDrawColor(150);doc.rect(x+1,y+1,W-2,Hh-2);
+    doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(String(v.name),x+5,y+8);
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(`${v.prov}${v.harvest?' · cosecha '+new Date(v.harvest).toLocaleDateString('es-PE'):''}`,x+5,y+13);
+    doc.text(`${n1(v.kg)} kg · ${v.jabas} jabas · ${new Date(v.t).toLocaleDateString('es-PE')}`,x+5,y+17.5);
+    const cv=document.createElement('canvas');JsBarcode(cv,c,{format:'CODE128',width:4,height:120,fontSize:32,margin:12,background:'#ffffff'});
+    const bw=60,bh=bw*cv.height/cv.width;doc.addImage(cv.toDataURL('image/png'),'PNG',x+(W-bw)/2,y+20,bw,Math.min(bh,30));
+    doc.setFontSize(7);doc.setTextColor(120);doc.text('DEMO',x+W-12,y+8);doc.setTextColor(0);});
+  try{await DL.save({filename:`etiquetas-esparrago-${B.length}.pdf`,data:doc.output('arraybuffer')});$('gm').textContent='PDF descargado. A4, 10 etiquetas por hoja.';}
+  catch(e){$('gm').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar el PDF aquí.';}});
+
+/* simulaciones */
+const setAct=a=>{S.act=a;save();drawActs();};
+$('bSimR').addEventListener('click',()=>{if(!canW())return;const p=S.products[Math.floor(Math.random()*S.products.length)];if(!p)return flash('err','Agrega al menos un producto.');
+  const [code]=genLabels(p,['Agrícola Sol','Fundo San José','Proveedor Norte'][Math.floor(Math.random()*3)],1,80+Math.floor(Math.random()*240),10,0,null,false);
+  setAct('rec');$('fq').value=['Buena','Buena','Regular','Mala'][Math.floor(Math.random()*4)];$('ft').value=String(6+Math.floor(Math.random()*6));scan(code);$('ft').value='';$('fq').value='Buena';});
+$('bSim').addEventListener('click',()=>{const A=active();if(!A.length)return flash('warn','No hay lotes con saldo. Simula una recepción.');
+  const x=Math.random()<.8?A[0]:A[Math.floor(Math.random()*A.length)],l=x.l,L=loc(l);let a;
+  if(L==='rec'){a='cam';$('ft').value='2';}else if(L==='cam'&&x.d<=3){a='exh';$('ft').value='5';}else{a='ven';$('fk').value=String(Math.min(stock(l),r1(stock(l)*(.3+Math.random()*.5))));if(Math.random()<.3){$('fm').value=String(r1(stock(l)*.03));$('fmot').value=MOT[0];}}
+  setAct(a);scan(l.code);$('ft').value='';});
+
+/* lectura con la cámara del celular */
+async function loadImg(f){if(window.createImageBitmap){try{return await createImageBitmap(f);}catch(e){}}
+  return await new Promise((ok,ko)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>ok(im);im.onerror=ko;im.src=u;});}
+const ZL=()=>new Promise(ok=>{if(window.ZXing)return ok(true);const s=document.createElement('script');s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';s.onload=()=>ok(!!window.ZXing);s.onerror=()=>ok(false);document.head.appendChild(s);});
+let ZR=null;const zr=()=>{if(ZR)return ZR;const Z=ZXing,F=Z.BarcodeFormat;ZR=new Z.MultiFormatReader();
+  ZR.setHints(new Map([[Z.DecodeHintType.TRY_HARDER,true],[Z.DecodeHintType.POSSIBLE_FORMATS,[F.CODE_128,F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_39,F.CODE_93,F.ITF,F.CODABAR,F.QR_CODE,F.DATA_MATRIX]]]));return ZR;};
+function zTry(cv,inv){const Z=ZXing,d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data,Lm=new Uint8ClampedArray(cv.width*cv.height);
+  for(let i=0,j=0;j<Lm.length;i+=4,j++){const y=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000;Lm[j]=inv?255-y:y;}
+  const src=new Z.RGBLuminanceSource(Lm,cv.width,cv.height);
+  for(const B of [Z.HybridBinarizer,Z.GlobalHistogramBinarizer]){try{return zr().decode(new Z.BinaryBitmap(new B(src))).getText();}catch(e){}}
+  return null;}
+async function decodeFile(f){const im=await loadImg(f),W0=im.width,H0=im.height;
+  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector().detect(im);if(r.length)return r[0].rawValue;}catch(e){}}
+  if(!(await ZL()))throw new Error('lib');
+  const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+  const crops=[[0,0,1,1],[0,.3,1,.4],[.15,.2,.7,.6],[0,.15,1,.35],[0,.5,1,.35],[.25,.35,.5,.3]];
+  for(const rot of [0,90])for(const [px,py,pw,ph] of crops)for(const mx of [1400,900,2000,600]){
+    const sx=W0*px,sy=H0*py,sw=W0*pw,sh=H0*ph,s=Math.min(1,mx/Math.max(sw,sh)),w=Math.max(1,Math.round(sw*s)),hh=Math.max(1,Math.round(sh*s));
+    cv.width=rot?hh:w;cv.height=rot?w:hh;cx.save();if(rot){cx.translate(hh,0);cx.rotate(Math.PI/2);}cx.drawImage(im,sx,sy,sw,sh,0,0,w,hh);cx.restore();
+    const t=zTry(cv,false);if(t)return t;}
+  cv.width=Math.min(1400,W0);cv.height=Math.round(H0*cv.width/W0);cx.drawImage(im,0,0,cv.width,cv.height);return zTry(cv,true);}
+$('cami').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;flash('','Leyendo el código de la foto…');
+  try{const t=await decodeFile(f);if(t){$('camst').textContent=`Último código leído: ${t}`;scan(t);}else flash('err','No se encontró un código en la foto. Acércate (que ocupe casi todo el ancho), ponlo horizontal y evita reflejos.');}
+  catch(err){flash('err',err&&err.message==='lib'?'No cargó el lector de fotos. Revisa internet y recarga la página.':'No se pudo abrir la foto en este navegador. Prueba con Chrome.');}});
+(async()=>{$('camst').textContent=('BarcodeDetector' in window)?'Lector: nativo del celular.':(await ZL())?'Lector: listo.':'Lector: no cargó. Recarga la página.';})();
+
+/* eventos generales */
+$('fmot').innerHTML=MOT.map(m=>`<option>${m}</option>`).join('');
+const CF=[['ctm','tmax'],['ctr','trec'],['ctc','tcam'],['cte','texh'],['ctl','tol'],['cb','base'],['cm','min']];
+const fillCfg=()=>CF.forEach(([id,k])=>$(id).value=S.cfg[k]);fillCfg();
+CF.forEach(([id,k])=>$(id).addEventListener('input',()=>{if($(id).value!==''&&!RO){S.cfg[k]=+$(id).value;save();putCfg();render();}}));
+$('acts').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;setAct(b.dataset.a);$('si').focus();});
+$('sf').addEventListener('submit',e=>{e.preventDefault();scan($('si').value);});
+$('bReg').addEventListener('click',()=>{$('si').value?scan($('si').value):(S.sel&&find(S.sel)&&S.act!=='rec'?scan(S.sel):flash('warn','Escanea o escribe un código primero.'));});
+$('bCreate').addEventListener('click',()=>{if(!pend)return;const p=S.products.find(x=>x.id===$('nprod').value)||{};
+  receive(pend.code,{...pend.info,pid:p.id,name:p.name,cal:p.cal,price:p.price,life:p.life,lifeH:p.lifeH,prov:$('nprov').value.trim(),kg:+$('nk').value,jabas:$('nj').value,harvest:$('nh').value?new Date($('nh').value+'T12:00').getTime():pend.info.harvest||null});if(find(pend.code))pend=null;});
+$('bCancel').addEventListener('click',()=>{$('nl').style.display='none';pend=null;flash('','Recepción cancelada.');});
+$('bUndo').addEventListener('click',()=>{if(!canW())return;const h=S.hist.pop();if(!h)return;const l=find(h.code);
+  if(l){if(h.created){S.lots=S.lots.filter(x=>x!==l);delLot(l.code);}else if(l.events.length>1){l.events.pop();putLot(l);}}save();flash('warn',`Se deshizo el último registro de ${h.code}.`);render();});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b){S.sel=b.dataset.c;save();render();if(!b.classList.contains('rk'))$('det').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});}});
+$('q').addEventListener('input',render);$('pf').addEventListener('change',drawRank);
+let buf='',bt=0;
+document.addEventListener('keydown',e=>{const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
+  const now=performance.now();if(now-bt>80)buf='';bt=now;
+  if(e.key==='Enter'){if(buf.length>=4){e.preventDefault();scan(buf);}buf='';}else if(e.key.length===1)buf+=e.key;});
+$('bJson').addEventListener('click',()=>{$('io').value=JSON.stringify({lots:S.lots,products:S.products,labels:S.labels,cfg:S.cfg});$('iom').textContent='Respaldo completo.';});
+$('bLoad').addEventListener('click',()=>{if(!canW())return;try{const d=JSON.parse($('io').value);if(!Array.isArray(d.lots)||!d.lots.every(l=>l.code&&Array.isArray(l.events)&&l.events.length&&l.events[0].a==='rec'))throw 0;
+  const old=S.lots.map(l=>l.code);S={...S,lots:d.lots,products:Array.isArray(d.products)?d.products:S.products,labels:d.labels||S.labels,cfg:{...S.cfg,...(d.cfg||{})},sel:d.lots[0]?.code,hist:[]};save();
+  if(DB){old.filter(c=>!find(c)).forEach(delLot);S.lots.forEach(putLot);putProducts();putCfg();Object.keys(S.labels).forEach(putLabel);}fillCfg();drawProducts();render();$('iom').textContent=`Se cargaron ${d.lots.length} lotes.`;}catch(e){$('iom').textContent='El texto no es un respaldo válido de esta versión.';}});
+let armE=0;$('bEmpty').addEventListener('click',()=>{if(!armE){armE=1;$('bEmpty').textContent='Confirmar: borrar todos los lotes';$('iom').textContent='Vuelve a pulsar para confirmar. Productos y etiquetas se conservan.';setTimeout(()=>{armE=0;$('bEmpty').textContent='Vaciar lotes para una demo desde cero';},6000);return;}
+  if(!canW())return;armE=0;$('bEmpty').textContent='Vaciar lotes para una demo desde cero';S.lots.forEach(l=>delLot(l.code));S={...S,lots:[],sel:null,hist:[],act:'rec'};save();drawActs();render();flash('ok','Sistema vacío. Escanea la primera recepción.');$('iom').textContent='Listo para la demo.';});
+$('bReset').addEventListener('click',()=>{if(!canW())return;const old=S.lots.map(l=>l.code);S={...seed(),labels:S.labels};save();if(DB){old.filter(c=>!find(c)).forEach(delLot);S.lots.forEach(putLot);putProducts();putCfg();}fillCfg();drawProducts();drawActs();render();$('iom').textContent='Datos de ejemplo restaurados.';});
+drawActs();drawProducts();render();setSt('local');
+(async()=>{if(!(window.claude&&claude.use))return;let db=null;try{db=await claude.use('db');}catch(e){}if(!db)return;
+  DB=db;let pv={};try{pv=JSON.parse(localStorage.getItem(LKEY))||{};}catch(e){}
+  S.lots=[];S.labels={};S.hist=[];S.act=pv.act||'rec';S.batch=pv.batch||[];S.sel=pv.sel||null;S.seq=pv.seq||0;drawActs();render();setSt('loading');
+  let got=false;const tm=setTimeout(()=>{if(!got)setSt('stale');},10000);
+  const ok=snap=>{if(!snap.metadata.fromCache&&!got){got=true;clearTimeout(tm);setSt(RO?'ro':'live');}};
+  const er=e=>{clearTimeout(tm);setSt('stale');};
+  try{const u=await claude.use('user');if(u){const w=await u.can('data.write');if(w===false){RO=true;}}}catch(e){}
+  DB.collection('lots').onSnapshot(s=>{S.lots=s.docs.map(d=>structuredClone(d.data())).filter(l=>l&&l.code&&Array.isArray(l.events)&&l.events.length).sort((a,b)=>recT(b)-recT(a));ok(s);render();},er);
+  DB.doc('config/products').onSnapshot(s=>{const d=s.exists&&s.data();if(d&&Array.isArray(d.list)&&d.list.length){S.products=structuredClone(d.list);drawProducts();render();}},er);
+  DB.doc('config/settings').onSnapshot(s=>{if(s.exists){S.cfg={...S.cfg,...structuredClone(s.data())};if(!CF.some(([id])=>document.activeElement===$(id)))fillCfg();render();}},er);
+  DB.collection('labels').onSnapshot(s=>{S.labels=Object.fromEntries(s.docs.map(d=>{const v=structuredClone(d.data());return[v.code||d.id,v];}));render();},er);
+})();
+}
+</script>
+</body>
+</html>
