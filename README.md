@@ -26,10 +26,25 @@ Prototipo de trazabilidad de lotes de espárrago, de la **recepción** a la **ve
 
 Son supuestos de partida, no datos medidos: se calibran durante el piloto.
 
-## Datos
+## Datos compartidos con Google Sheets
 
-En esta versión de GitHub los datos se guardan **en el navegador de cada equipo** (localStorage). Para compartirlos entre equipos, usa «Ver respaldo JSON» y «Cargar JSON pegado», o exporta a Excel. La versión publicada en Claude sí comparte los datos en vivo entre todos los que abren su link.
+La app guarda los lotes en la hoja de Google Sheets **Trazabilidad espárrago — datos** (pestañas Lotes, Movimientos, Productos, Etiquetas y Config). Todos los equipos conectados a la hoja ven los mismos lotes: la app guarda cada escaneo en 1 o 2 segundos y revisa cambios cada 6 segundos.
+
+Para conectarla, una sola vez:
+
+1. Abre la hoja → **Extensiones → Apps Script**.
+2. Borra lo que haya y pega el contenido de [`apps-script/Codigo.gs`](apps-script/Codigo.gs).
+3. Cambia `CLAVE` por una clave tuya y guarda.
+4. **Implementar → Nueva implementación → tipo Aplicación web**. Ejecutar como: **Yo**. Quién tiene acceso: **Cualquier usuario**. Autoriza los permisos.
+5. Copia la URL que termina en `/exec`.
+6. En la app, abre «Conexión con Google Sheets», pega la URL y la clave, y pulsa Conectar.
+
+Para que otro equipo se conecte sin escribir nada, comparte este link (contiene la clave, compártelo solo con tu equipo):
+`https://jorgfernvi.github.io/trazabilidad-esparrago/?hoja=URL_EXEC&clave=TU_CLAVE`
+
+Sin conexión, la app guarda los datos en el navegador de cada equipo.
 
 ## Archivos
 
-- `index.html`: la aplicación completa, en un solo archivo. Carga desde CDN: SheetJS (Excel), JsBarcode (códigos), jsPDF (PDF) y ZXing (lectura de fotos).
+- `index.html`: la aplicación completa, en un solo archivo.
+- `apps-script/Codigo.gs`: el script que conecta la hoja de Google Sheets con la app. Carga desde CDN: SheetJS (Excel), JsBarcode (códigos), jsPDF (PDF) y ZXing (lectura de fotos).

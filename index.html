@@ -197,6 +197,11 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
 <div class="wrap"><div class="head" style="margin-top:18px"><h3>Etiquetas generadas</h3><span class="small mut" id="gc"></span></div><div class="lbls" id="lbls"></div></div></section>
 
 <section class="band pt0"><div class="wrap">
+  <details id="shpanel"><summary>Conexión con Google Sheets</summary>
+    <p>Fuera de Claude, conecta la app a la hoja de Google Sheets para que todos los equipos compartan los mismos lotes. Pega la URL de la aplicación web de Apps Script y la clave.</p>
+    <div class="fields"><div style="grid-column:span 2"><label for="shu">URL de la aplicación web</label><input id="shu" placeholder="https://script.google.com/macros/s/…/exec"></div><div><label for="shk">Clave</label><input id="shk" type="password" autocomplete="off"></div></div>
+    <div class="btns"><button class="btn pri" id="bShOn" type="button">Conectar</button><button class="btn" id="bShOff" type="button">Desconectar</button><button class="btn" id="bShPush" type="button">Subir los datos de este equipo a la hoja</button></div>
+    <p class="small mut" id="shm"></p></details>
   <details><summary>Cómo se calcula la vida restante</summary>
     <p>Como no siempre se conoce la fecha de cosecha, el punto de partida es la <b>recepción</b>:</p>
     <ul>
@@ -260,21 +265,21 @@ let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!Array.isArray(S.lots))S=seed();
 S.hist=S.hist||[];S.products=Array.isArray(S.products)?S.products:PROD();S.labels=S.labels||{};S.batch=S.batch||[];S.seq=S.seq||0;S.act=S.act||'rec';
 let DB=null,RO=false;const LKEY=KEY+'-vista';
-const save=()=>{try{localStorage.setItem(DB?LKEY:KEY,JSON.stringify(DB?{act:S.act,batch:S.batch,sel:S.sel,seq:S.seq}:S))}catch(e){}};
+const save=()=>{try{const v=DB||SH;localStorage.setItem(v?LKEY:KEY,JSON.stringify(v?{act:S.act,batch:S.batch,sel:S.sel,seq:S.seq}:S))}catch(e){}};
 /* datos compartidos: cada lote es un documento; productos y ajustes, un documento cada uno */
 const lid=c=>String(c).replace(/[^A-Za-z0-9_\-~:@+]/g,'_').slice(0,150)||'x';
 const WQ={};let dbMode='local';
-function setSt(m){dbMode=m;const t={local:'Datos guardados solo en este navegador.',loading:'Conectando con los datos compartidos…',live:'● Datos compartidos en vivo: quien abra este link ve y registra los mismos lotes.',stale:'No se pudo conectar todavía con los datos compartidos. Revisa internet.',ro:'● Datos compartidos en vivo · tu acceso es de solo lectura.'}[m];
-  const el=$('dbst');el.textContent=t;el.style.color=m==='live'?'var(--ok)':m==='stale'?'var(--err)':'var(--mut)';}
+function setSt(m){dbMode=m;const t={local:'Datos guardados solo en este navegador.',loading:'Conectando con los datos compartidos…',live:'● Datos compartidos en vivo: quien abra este link ve y registra los mismos lotes.',stale:'No se pudo conectar todavía con los datos compartidos. Revisa internet.',ro:'● Datos compartidos en vivo · tu acceso es de solo lectura.',sh:'● Conectado a Google Sheets: los equipos conectados ven los mismos lotes.',shsave:'Guardando en Google Sheets…',sherr:'No se pudo guardar en Google Sheets. Reintentando…',shkey:'Google Sheets rechazó la clave. Revisa la conexión.',shload:'Conectando con Google Sheets…'}[m];
+  const el=$('dbst');el.textContent=t;el.style.color=m==='live'||m==='sh'?'var(--ok)':['stale','sherr','shkey'].includes(m)?'var(--err)':'var(--mut)';}
 function dbErr(e){const c=e&&e.code;if(c==='invalid_argument'){RO=true;setSt('ro');flash('err','No se guardó: tu acceso es de solo lectura. Pide al dueño acceso de Colaborador.');}
   else if(c==='quota_exceeded')flash('err','Se llenó el espacio de datos compartidos. Vacía lotes antiguos.');
   else if(c==='revoked'){setSt('stale');}else flash('err','No se pudo guardar en los datos compartidos. Revisa la conexión e inténtalo de nuevo.');}
 const qrun=(path,fn)=>{if(!DB)return;WQ[path]=(WQ[path]||Promise.resolve()).then(()=>fn().catch(e=>e&&e.code==='unavailable'?new Promise(r=>setTimeout(r,600+Math.random()*800)).then(fn):Promise.reject(e))).catch(dbErr);};
-const putLot=l=>qrun('lots/'+lid(l.code),()=>DB.doc('lots/'+lid(l.code)).set(JSON.parse(JSON.stringify(l))));
-const delLot=c=>qrun('lots/'+lid(c),()=>DB.doc('lots/'+lid(c)).delete());
-const putProducts=()=>qrun('config/products',()=>DB.doc('config/products').set({list:JSON.parse(JSON.stringify(S.products))}));
-let cfgT=0;const putCfg=()=>{clearTimeout(cfgT);cfgT=setTimeout(()=>qrun('config/settings',()=>DB.doc('config/settings').set({...S.cfg})),700);};
-const putLabel=c=>qrun('labels/'+lid(c),()=>DB.doc('labels/'+lid(c)).set(JSON.parse(JSON.stringify(S.labels[c]))));
+const putLot=l=>{if(SH)return shOp({op:'lot',lot:JSON.parse(JSON.stringify(l))});qrun('lots/'+lid(l.code),()=>DB.doc('lots/'+lid(l.code)).set(JSON.parse(JSON.stringify(l))));};
+const delLot=c=>{if(SH)return shOp({op:'dellot',code:c});qrun('lots/'+lid(c),()=>DB.doc('lots/'+lid(c)).delete());};
+const putProducts=()=>SH?shOp({op:'products',list:JSON.parse(JSON.stringify(S.products))}):qrun('config/products',()=>DB.doc('config/products').set({list:JSON.parse(JSON.stringify(S.products))}));
+let cfgT=0;const putCfg=()=>{clearTimeout(cfgT);cfgT=setTimeout(()=>SH?shOp({op:'cfg',cfg:{...S.cfg}}):qrun('config/settings',()=>DB.doc('config/settings').set({...S.cfg})),700);};
+const putLabel=c=>SH?shOp({op:'label',label:{...S.labels[c],code:c}}):qrun('labels/'+lid(c),()=>DB.doc('labels/'+lid(c)).set(JSON.parse(JSON.stringify(S.labels[c]))));
 const canW=()=>{if(RO){flash('err','Tu acceso es de solo lectura. Pide al dueño acceso de Colaborador para registrar.');return false;}return true;};
 const find=c=>S.lots.find(l=>l.code===c);
 const sold=l=>l.events.reduce((a,e)=>a+(e.a==='ven'?+e.kg||0:0),0),mer=l=>l.events.reduce((a,e)=>a+(+e.merma||0),0);
@@ -520,11 +525,42 @@ document.addEventListener('keydown',e=>{const a=document.activeElement;if(a&&/IN
 $('bJson').addEventListener('click',()=>{$('io').value=JSON.stringify({lots:S.lots,products:S.products,labels:S.labels,cfg:S.cfg});$('iom').textContent='Respaldo completo.';});
 $('bLoad').addEventListener('click',()=>{if(!canW())return;try{const d=JSON.parse($('io').value);if(!Array.isArray(d.lots)||!d.lots.every(l=>l.code&&Array.isArray(l.events)&&l.events.length&&l.events[0].a==='rec'))throw 0;
   const old=S.lots.map(l=>l.code);S={...S,lots:d.lots,products:Array.isArray(d.products)?d.products:S.products,labels:d.labels||S.labels,cfg:{...S.cfg,...(d.cfg||{})},sel:d.lots[0]?.code,hist:[]};save();
-  if(DB){old.filter(c=>!find(c)).forEach(delLot);S.lots.forEach(putLot);putProducts();putCfg();Object.keys(S.labels).forEach(putLabel);}fillCfg();drawProducts();render();$('iom').textContent=`Se cargaron ${d.lots.length} lotes.`;}catch(e){$('iom').textContent='El texto no es un respaldo válido de esta versión.';}});
+  if(SH)shOp({op:'replace',data:{lots:S.lots,products:S.products,labels:S.labels,cfg:S.cfg}});
+  else if(DB){old.filter(c=>!find(c)).forEach(delLot);S.lots.forEach(putLot);putProducts();putCfg();Object.keys(S.labels).forEach(putLabel);}fillCfg();drawProducts();render();$('iom').textContent=`Se cargaron ${d.lots.length} lotes.`;}catch(e){$('iom').textContent='El texto no es un respaldo válido de esta versión.';}});
 let armE=0;$('bEmpty').addEventListener('click',()=>{if(!armE){armE=1;$('bEmpty').textContent='Confirmar: borrar todos los lotes';$('iom').textContent='Vuelve a pulsar para confirmar. Productos y etiquetas se conservan.';setTimeout(()=>{armE=0;$('bEmpty').textContent='Vaciar lotes para una demo desde cero';},6000);return;}
   if(!canW())return;armE=0;$('bEmpty').textContent='Vaciar lotes para una demo desde cero';S.lots.forEach(l=>delLot(l.code));S={...S,lots:[],sel:null,hist:[],act:'rec'};save();drawActs();render();flash('ok','Sistema vacío. Escanea la primera recepción.');$('iom').textContent='Listo para la demo.';});
-$('bReset').addEventListener('click',()=>{if(!canW())return;const old=S.lots.map(l=>l.code);S={...seed(),labels:S.labels};save();if(DB){old.filter(c=>!find(c)).forEach(delLot);S.lots.forEach(putLot);putProducts();putCfg();}fillCfg();drawProducts();drawActs();render();$('iom').textContent='Datos de ejemplo restaurados.';});
+$('bReset').addEventListener('click',()=>{if(!canW())return;const old=S.lots.map(l=>l.code);S={...seed(),labels:S.labels};save();if(SH)shOp({op:'replace',data:{lots:S.lots,products:S.products,labels:S.labels,cfg:S.cfg}});else if(DB){old.filter(c=>!find(c)).forEach(delLot);S.lots.forEach(putLot);putProducts();putCfg();}fillCfg();drawProducts();drawActs();render();$('iom').textContent='Datos de ejemplo restaurados.';});
+/* Google Sheets (versión fuera de Claude) */
+let SH=null,SHQ=[],SHB=false,shRev=-1,shTimer=0;const SHKEY='traza-esp-sheets';
+const SHEETS_URL_DEFAULT='';
+function shOp(o){SHQ.push(o);shFlush();}
+async function shFlush(){if(!SH||SHB||!SHQ.length)return;SHB=true;const ops=SHQ.splice(0);setSt('shsave');
+  try{const r=await fetch(SH.url,{method:'POST',body:JSON.stringify({key:SH.key,ops})}),j=await r.json();
+    if(j.error==='clave'){SHB=false;SHQ.unshift(...ops);setSt('shkey');return;}if(j.error)throw new Error(j.error);}
+  catch(e){SHB=false;SHQ.unshift(...ops);setSt('sherr');setTimeout(shFlush,5000);return;}
+  SHB=false;if(SHQ.length)return shFlush();setSt('sh');shPull(true);}
+async function shPull(force){if(!SH||document.hidden&&!force)return;
+  try{if(!force){const r=await(await fetch(SH.url+'?action=rev&key='+encodeURIComponent(SH.key))).json();if(r.error==='clave')return setSt('shkey');if(r.rev===shRev)return;}
+    const d=await(await fetch(SH.url+'?key='+encodeURIComponent(SH.key))).json();if(d.error==='clave')return setSt('shkey');
+    if(SHB||SHQ.length)return;shRev=d.rev;S.lots=(d.lots||[]).filter(l=>l.code&&l.events&&l.events.length).sort((a,b)=>recT(b)-recT(a));S.labels=d.labels||{};
+    if(Array.isArray(d.products)&&d.products.length)S.products=d.products;if(d.cfg&&Object.keys(d.cfg).length){S.cfg={...S.cfg,...d.cfg};if(!CF.some(([id])=>document.activeElement===$(id)))fillCfg();}
+    drawProducts();render();if(dbMode!=='shsave')setSt('sh');}catch(e){if(dbMode!=='shsave')setSt('sherr');}}
+function shConnect(url,key,quiet){url=String(url||'').trim();key=String(key||'').trim();
+  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)||!key){$('shm').textContent='Escribe la URL de la aplicación web (empieza con https://script.google.com/) y la clave.';return;}
+  SH={url,key};try{localStorage.setItem(SHKEY,JSON.stringify(SH));}catch(e){}$('shu').value=url;$('shk').value=key;
+  setSt('shload');shRev=-1;S.hist=[];shPull(true);clearInterval(shTimer);shTimer=setInterval(()=>shPull(false),6000);if(!quiet)$('shm').textContent='Conectado. Los datos ahora vienen de la hoja.';}
+$('bShOn').addEventListener('click',()=>shConnect($('shu').value,$('shk').value));
+$('bShOff').addEventListener('click',()=>{SH=null;clearInterval(shTimer);try{localStorage.removeItem(SHKEY);}catch(e){}try{const L=JSON.parse(localStorage.getItem(KEY));if(L&&Array.isArray(L.lots))S=L;}catch(e){}setSt('local');render();$('shm').textContent='Desconectado. Se usan los datos de este navegador.';});
+$('bShPush').addEventListener('click',()=>{if(!SH)return $('shm').textContent='Primero conéctate.';let L=null;try{L=JSON.parse(localStorage.getItem(KEY));}catch(e){}
+  if(!L||!Array.isArray(L.lots))return $('shm').textContent='Este navegador no tiene datos propios para subir.';
+  S.lots=L.lots;S.labels=L.labels||S.labels;render();shOp({op:'replace',data:{lots:L.lots,products:L.products||S.products,labels:L.labels||{},cfg:L.cfg||S.cfg}});$('shm').textContent='Subiendo los datos de este equipo; reemplazan los lotes de la hoja.';});
 drawActs();drawProducts();render();setSt('local');
+if(!window.claude){let saved=null;try{saved=JSON.parse(localStorage.getItem(SHKEY));}catch(e){}
+  const q=new URLSearchParams(location.search),qk=q.get('clave'),qu=q.get('hoja')||SHEETS_URL_DEFAULT;
+  if(qk){shConnect(qu,qk,true);try{history.replaceState(null,'',location.pathname);}catch(e){}}
+  else if(saved&&saved.url&&saved.key)shConnect(saved.url,saved.key,true);
+  else if(SHEETS_URL_DEFAULT)$('shu').value=SHEETS_URL_DEFAULT;}
+else $('shpanel').style.display='none';
 (async()=>{if(!(window.claude&&claude.use))return;let db=null;try{db=await claude.use('db');}catch(e){}if(!db)return;
   DB=db;let pv={};try{pv=JSON.parse(localStorage.getItem(LKEY))||{};}catch(e){}
   S.lots=[];S.labels={};S.hist=[];S.act=pv.act||'rec';S.batch=pv.batch||[];S.sel=pv.sel||null;S.seq=pv.seq||0;drawActs();render();setSt('loading');
