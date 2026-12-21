@@ -79,6 +79,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .sumlist{list-style:none;margin:0;padding:0;border:1.5px solid var(--line);border-radius:14px;overflow:hidden}
 .sumlist li{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.sumlist li:last-child{border:0}.sumlist li span{color:var(--mut)}.sumlist li b{text-align:right}
 .done{text-align:center;padding:10px 0 4px}.done svg{width:72px;height:72px;color:var(--ok)}
+.local{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--bg));padding:12px 14px;border-radius:12px;margin:0 0 16px;font-weight:600;line-height:1.35}.local a{color:inherit}
 .alert{border-left:6px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--bg));padding:12px 14px;border-radius:10px;margin:12px 0;font-weight:600}
 .bc{background:#fff;border-radius:12px;padding:10px;margin:12px 0}.bc svg{display:block;width:100%;height:auto;max-height:150px}
 .head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:12px}.head h2{font-size:clamp(24px,4vw,30px)}.head select{max-width:280px;min-height:46px}
@@ -289,7 +290,7 @@ function newCode(pid){let code;do{S.seq=(S.seq%9999)+1;code=(pid||'00')+today6()
 /* sincronización: Claude (db) o Google Sheets; sin ellas, este equipo */
 const lid=c=>String(c).replace(/[^A-Za-z0-9_\-~:@+]/g,'_').slice(0,150)||'x';
 const WQ={};let dbMode='local';
-function setSt(m){dbMode=m;const n=SHQ.length,t={local:'Solo este equipo',loading:'Conectando…',live:'En vivo · compartido',stale:'Sin conexión',ro:'En vivo · solo lectura',sh:'Google Sheets · al día',shsave:'Guardando en Sheets…',sherr:n?`Sin señal · ${n} por enviar`:'Sin conexión con Sheets',shkey:'Clave de Sheets incorrecta',shload:'Conectando con Sheets…'}[m];
+function setSt(m){const was=dbMode;dbMode=m;if((was==='local')!==(m==='local')&&$('v-muestrear').classList.contains('on')&&[1,'done'].includes(W.step))setTimeout(wizard);const n=SHQ.length,t={local:'Solo este equipo',loading:'Conectando…',live:'En vivo · compartido',stale:'Sin conexión',ro:'En vivo · solo lectura',sh:'Google Sheets · al día',shsave:'Guardando en Sheets…',sherr:n?`Sin señal · ${n} por enviar`:'Sin conexión con Sheets',shkey:'Clave de Sheets incorrecta',shload:'Conectando con Sheets…'}[m];
   $('dbst').textContent=t;$('sync').className='sync '+(['live','sh'].includes(m)?'ok':['stale','sherr','shkey'].includes(m)?'err':['loading','shsave','shload'].includes(m)?'wait':'');}
 function toast(t){if($('v-muestrear').classList.contains('on')&&W.step!=='done'){W.err=t;wizard();}else $('iom').textContent=t;}
 function dbErr(e){const c=e&&e.code;if(c==='invalid_argument'){RO=true;setSt('ro');toast('No se guardó: tu acceso es de solo lectura.');}
@@ -333,10 +334,11 @@ function lotCard(l){const s=stock(l),d=rem(l),[st,k]=s>0?stOf(d):['Agotado','mut
   <div><span>Vida restante</span><strong class="${k==='err'?'bad':''}">${s>0?n1(Math.max(0,d))+' días':'—'}</strong><br><span class="pill ${k}">${st}</span></div></div>
   ${s>0?`<div class="todo">${esc(todo(l,d))}</div>`:''}</div>`;}
 function sugAct(l){const L=loc(l),d=rem(l);if(L==='rec')return'cam';if(d<=1)return L==='exh'?'ven':'exh';return'mue';}
+const localBanner=()=>(DB||SH)?'':`<div class="local" role="note">Lo que registres aquí se guarda solo en este equipo y no se verá en otros. Para compartir: abre el link de Claude con tu cuenta, o conecta Google Sheets en Ajustes.</div>`;
 function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.code):null;
   if(W.step===2&&!l)W.step=1;
   if(W.step===1){const A=active().slice(0,6);
-    h=`<section>${prog(1,'Lote')}<h2 class="stitle">¿Qué lote vas a muestrear?</h2><p class="ssub">Escanea el código de la jaba o la etiqueta. La primera vez que se escanea un lote queda como su recepción.</p>
+    h=`<section>${localBanner()}${prog(1,'Lote')}<h2 class="stitle">¿Qué lote vas a muestrear?</h2><p class="ssub">Escanea el código de la jaba o la etiqueta. La primera vez que se escanea un lote queda como su recepción.</p>
     <label class="big acc" for="cami">${CAM}Escanear con la cámara<input id="cami" type="file" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0"></label>
     <p class="small mut" style="margin:6px 0 0">Foto de cerca, código horizontal y sin reflejos. <span id="camst"></span></p>
     <div class="or">o escribe el código</div>
@@ -380,7 +382,7 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
     h=`<section>${prog(4,'Guardar')}<h2 class="stitle">Revisa y guarda</h2><ul class="sumlist">${rows.map(r=>`<li><span>${r[0]}</span><b>${esc(r[1])}</b></li>`).join('')}</ul>
     <p class="msg err">${esc(W.err)}</p><div class="navrow"><button class="big ghost" type="button" data-w="back">Corregir</button><button class="big acc" type="button" data-w="save">Guardar</button></div></section>`;}
   else if(W.step==='done'){const sv=W.saved,l2=find(sv.code);
-    h=`<section><div class="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><h2 class="stitle">Guardado</h2><p class="ssub">${esc(sv.msg)}</p></div>
+    h=`<section><div class="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><h2 class="stitle">Guardado${(DB||SH)?'':' solo en este equipo'}</h2><p class="ssub">${esc(sv.msg)}</p></div>${localBanner()}
     ${sv.warn?`<div class="alert">${esc(sv.warn)}</div>`:''}${l2?lotCard(l2):''}
     ${sv.isNew?`<div class="bc"><svg id="donebc"></svg></div><p class="small mut" style="margin:-4px 0 10px">Código del lote. Imprímelo y pégalo en la jaba, o escribe el número con plumón.</p><button class="big sup" type="button" data-w="print">Descargar etiqueta para imprimir</button><p class="msg" id="pm"></p>`:''}
     <div style="display:grid;gap:10px;margin-top:18px"><button class="big acc" type="button" data-w="new">${CAM}Nueva muestra</button><button class="big ghost" type="button" data-w="again">Otra acción con este lote</button><a class="big ghost" href="#lotes">Ver orden de salida</a></div></section>`;}
