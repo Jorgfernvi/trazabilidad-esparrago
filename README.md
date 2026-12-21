@@ -49,7 +49,7 @@ Celulares con la clave ──registran──▶ Hoja de Google (Apps Script) ◀
 2. **Limpiar la hoja** *Trazabilidad espárrago — datos*: borra las filas 2 en adelante de las pestañas Lotes y Movimientos.
 3. **Instalar el script en la hoja**: *Extensiones → Apps Script*, pega [`apps-script/Codigo.gs`](apps-script/Codigo.gs), cambia `CLAVE` por una clave tuya y guarda. *Implementar → Nueva implementación → Aplicación web*, ejecutar como **Yo**, acceso **Cualquier usuario**, autoriza. Copia la URL que termina en `/exec`.
 4. **Decirle a la página dónde está la hoja**: edita [`config.json`](config.json) en GitHub (ícono del lápiz) y pon la URL: `{"hoja": "https://script.google.com/macros/s/…/exec"}`. Guarda con *Commit changes*.
-5. **Dar acceso a la Action**: *Settings → Secrets and variables → Actions → New repository secret*. Crea `SHEETS_URL` (la URL `/exec`) y `SHEETS_KEY` (la clave).
+5. *(Opcional)* La Action toma la URL de `config.json`. Solo si prefieres no dejarla ahí, créala como secreto `SHEETS_URL` en *Settings → Secrets and variables → Actions*.
 6. **Probar la Action**: pestaña *Actions → Actualizar histórico GeoJSON → Run workflow*. Debe terminar en verde.
 7. **Repartir los links**:
    - Para ver el histórico: `https://jorgfernvi.github.io/trazabilidad-esparrago/`

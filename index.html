@@ -339,7 +339,7 @@ function lotCard(l){const s=stock(l),d=rem(l),[st,k]=s>0?stOf(d):['Agotado','mut
   <div><span>Vida restante</span><strong class="${k==='err'?'bad':''}">${s>0?n1(Math.max(0,d))+' días':'—'}</strong><br><span class="pill ${k}">${st}</span></div></div>
   ${s>0?`<div class="todo">${esc(todo(l,d))}</div>`:''}</div>`;}
 function sugAct(l){const L=loc(l),d=rem(l);if(L==='rec')return'cam';if(d<=1)return L==='exh'?'ven':'exh';return'mue';}
-const localBanner=()=>(DB||SH)?'':PUB?`<div class="local" role="note">Estás viendo el histórico (se actualiza cada 5–10 min). Para registrar muestras, entra con la clave del equipo en Ajustes → Conexión.</div>`:`<div class="local" role="note">Lo que registres aquí se guarda solo en este equipo y no se verá en otros. Para compartir, entra con la clave del equipo en Ajustes → Conexión.</div>`;
+const localBanner=()=>(DB||SH)?'':PUB?`<div class="local" role="note">Estás viendo el histórico (se actualiza solo). Para registrar muestras, entra con la clave del equipo en Ajustes → Conexión.</div>`:`<div class="local" role="note">Lo que registres aquí se guarda solo en este equipo y no se verá en otros. Para compartir, entra con la clave del equipo en Ajustes → Conexión.</div>`;
 function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.code):null;
   if(W.step===2&&!l)W.step=1;
   if(W.step===1){const A=active().slice(0,6);
@@ -647,9 +647,12 @@ function fromGeo(gj){const by={};(gj.features||[]).forEach(f=>{const p=f.propert
   if(+p.turiones_evaluados>0)Object.assign(e,{n:+p.turiones_evaluados,dp:+p.porc_defectos||0,q:String(p.calidad||''),d:p.defectos&&typeof p.defectos==='object'?p.defectos:{}});
   if(g)Object.assign(e,{lng:+g[0],lat:+g[1],acc:p.precision_gps_m==null?null:+p.precision_gps_m});l.events.push(e);});
   return Object.values(by).map(l=>(l.events.sort((a,b)=>a.t-b.t),l)).filter(l=>l.events.length&&l.events[0].a==='rec').sort((a,b)=>recT(b)-recT(a));}
-async function pubLoad(){if(SH||DB)return;try{const r=await fetch('data/muestras.geojson?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const gj=await r.json();if(gj.type!=='FeatureCollection')return;
+async function pubGet(){const h=(CONF&&CONF.hoja)||SHEETS_URL_DEFAULT;
+  if(h){try{const r=await fetch(h+(h.includes('?')?'&':'?')+'action=geojson');const g=await r.json();if(g&&g.type==='FeatureCollection')return g;}catch(e){}}
+  const r=await fetch('data/muestras.geojson?t='+Date.now(),{cache:'no-store'});if(!r.ok)return null;return await r.json();}
+async function pubLoad(){if(SH||DB)return;try{const gj=await pubGet();if(!gj||gj.type!=='FeatureCollection')return;
   PUB=true;RO=true;PUBT=Date.parse(gj.generado)||Date.now();S.lots=fromGeo(gj);if(Array.isArray(gj.productos)&&gj.productos.length)S.products=gj.productos;drawProducts();render();setSt('pub');
-  if(!pubTimer)pubTimer=setInterval(pubLoad,120000);}catch(e){}}
+  if(!pubTimer)pubTimer=setInterval(pubLoad,30000);}catch(e){}}
 const canW0=canW;
 
 /* inicio */

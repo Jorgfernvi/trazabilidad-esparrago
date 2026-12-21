@@ -43,9 +43,10 @@ function bump_() { PropertiesService.getScriptProperties().setProperty('rev', St
 function onEdit() { bump_(); }
 
 function doGet(e) {
+  // El histórico (GeoJSON) es público, igual que data/muestras.geojson en GitHub. Para todo lo demás se pide la clave.
+  if (e.parameter.action === 'geojson') return json_(geojson_(readAll_()));
   if ((e.parameter.key || '') !== CLAVE) return json_({error: 'clave'});
   if (e.parameter.action === 'rev') return json_({rev: rev_()});
-  if (e.parameter.action === 'geojson') return json_(geojson_(readAll_()));
   return json_(readAll_());
 }
 
