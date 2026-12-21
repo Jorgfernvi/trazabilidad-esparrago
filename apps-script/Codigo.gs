@@ -4,11 +4,12 @@
  */
 const CLAVE = 'CAMBIA-ESTA-CLAVE';
 
-const ACC = {rec: 'Recepción', cam: 'Cámara de frío', exh: 'Exhibición', ven: 'Venta', mer: 'Merma / descarte'};
+const ACC = {rec: 'Recepción', mue: 'Control de calidad', cam: 'Cámara de frío', exh: 'Exhibición', ven: 'Venta', mer: 'Merma / descarte'};
+const DEF = {esp: 'Espigado (punta abierta)', tor: 'Torcido / curvo', cal: 'Fuera de calibre', que: 'Quebrado / daño', des: 'Deshidratado / arrugado', ama: 'Amarillamiento', pud: 'Pudrición / hongos'};
 const ACCR = Object.fromEntries(Object.entries(ACC).map(([k, v]) => [v, k]));
 const H = {
-  Lotes: ['Código', 'Producto ID', 'Producto', 'Calibre', 'Precio S/ kg', 'Vida en frío (días)', 'Vida desde cosecha (días)', 'Proveedor', 'Calidad', 'Fecha cosecha', 'Kg recibidos', 'Jabas', 'Recibido', 'Kg vendidos', 'Merma kg', 'Saldo kg'],
-  Movimientos: ['Fecha y hora', 'Código', 'Acción', 'Kg vendidos', 'Merma kg', 'Motivo', 'Temperatura °C', 'Responsable', 'Fuera de orden', 't'],
+  Lotes: ['Código', 'Producto ID', 'Producto', 'Calibre', 'Precio S/ kg', 'Vida en frío (días)', 'Vida desde cosecha (días)', 'Proveedor', 'Calidad', 'Fecha cosecha', 'Kg recibidos', 'Jabas', 'Recibido', 'Kg vendidos', 'Merma kg', 'Saldo kg', 'Lugar / comerciante'],
+  Movimientos: ['Fecha y hora', 'Código', 'Acción', 'Kg vendidos', 'Merma kg', 'Motivo', 'Temperatura °C', 'Responsable', 'Fuera de orden', 't', 'Lugar', 'Turiones evaluados', 'Con defecto', '% con defecto', 'Calidad', 'Detalle de defectos', 'Notas'],
   Productos: ['N°', 'Producto', 'Calibre', 'S/ por kg', 'Vida en frío (días)', 'Vida desde cosecha (días)'],
   Etiquetas: ['Código', 'Producto ID', 'Producto', 'Calibre', 'Precio S/ kg', 'Vida en frío (días)', 'Vida desde cosecha (días)', 'Proveedor', 'Kg', 'Jabas', 'Fecha cosecha', 'Generada'],
   Config: ['Clave', 'Valor']
@@ -22,6 +23,8 @@ function sh_(name) {
     s = ss.insertSheet(name);
     s.getRange(1, 1, 1, H[name].length).setValues([H[name]]).setFontWeight('bold');
     s.setFrozenRows(1);
+  } else if (s.getLastColumn() < H[name].length) {
+    s.getRange(1, 1, 1, H[name].length).setValues([H[name]]).setFontWeight('bold');
   }
   (TEXT_COLS[name] || []).forEach(c => s.getRange(1, c, s.getMaxRows(), 1).setNumberFormat('@'));
   return s;
@@ -75,12 +78,28 @@ function apply_(o) {
 function writeAll_(name, data) {
   const s = sh_(name);
   if (s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, s.getLastColumn()).clearContent();
-  if (data.length) s.getRange(2, 1, data.length, data[0].length).setValues(data);
+  if (!data.length) return;
+  const w = Math.max(...data.map(r => r.length));
+  data = data.map(r => r.concat(Array(w - r.length).fill('')));
+  s.getRange(2, 1, data.length, w).setValues(data);
 }
 
+function defTxt_(d) {
+  return Object.entries(d || {}).filter(([, v]) => v > 0).map(([k, v]) => `${DEF[k] || k} ${v}`).join(' · ');
+}
+function defParse_(t) {
+  const out = {}, inv = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [v, k]));
+  String(t || '').split(' · ').forEach(p => {
+    const m = p.match(/^(.*) (\d+)$/);
+    if (m && inv[m[1]]) out[inv[m[1]]] = Number(m[2]);
+  });
+  return out;
+}
 function evRow_(code, e) {
+  const s = Object.values(e.d || {}).reduce((a, b) => a + b, 0);
   return [new Date(e.t), code, ACC[e.a] || e.a, e.a === 'ven' ? Number(e.kg) || 0 : '', Number(e.merma) || '', e.mot || '',
-    e.temp == null ? '' : e.temp, e.who || '', e.fefo ? 'Sí' : '', e.t];
+    e.temp == null ? '' : e.temp, e.who || '', e.fefo ? 'Sí' : '', e.t,
+    e.lugar || '', e.n || '', e.n ? s : '', e.n ? e.dp : '', e.q || '', defTxt_(e.d), e.notas || ''];
 }
 
 function upsertLot_(l) {
@@ -93,13 +112,14 @@ function upsertLot_(l) {
     `=SUMIFS(Movimientos!D:D,Movimientos!B:B,$A${r},Movimientos!C:C,"Venta")`,
     `=SUMIFS(Movimientos!E:E,Movimientos!B:B,$A${r})`,
     `=K${r}-N${r}-O${r}`]]);
+  L.getRange(r, 17).setValue(l.lugar || '');
   const M = sh_('Movimientos'), mv = rows_(M);
   const old = mv.v.map((x, i) => ({t: Number(x[9]), c: mv.d[i][1]})).filter(x => x.c === l.code).map(x => x.t);
   const evs = l.events || [];
   const prefix = old.length <= evs.length && old.every((t, i) => t === evs[i].t);
   if (prefix) {
     const add = evs.slice(old.length).map(e => evRow_(l.code, e));
-    if (add.length) M.getRange(M.getLastRow() + 1, 1, add.length, 10).setValues(add);
+    if (add.length) M.getRange(M.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
   } else {
     const keep = mv.v.filter((x, i) => mv.d[i][1] !== l.code).map((x, i) => x);
     writeAll_('Movimientos', keep.concat(evs.map(e => evRow_(l.code, e))));
@@ -138,7 +158,9 @@ function readAll_() {
     const c = mv.d[i][1];
     if (!c) return;
     (ev[c] = ev[c] || []).push({a: ACCR[x[2]] || 'rec', t: Number(x[9]) || ms(x[0]) || Date.now(), kg: num(x[3]), merma: num(x[4]),
-      mot: String(x[5] || ''), temp: x[6] === '' ? null : Number(x[6]), who: String(x[7] || ''), fefo: x[8] === 'Sí'});
+      mot: String(x[5] || ''), temp: x[6] === '' ? null : Number(x[6]), who: String(x[7] || ''), fefo: x[8] === 'Sí',
+      lugar: String(x[10] || ''), notas: String(x[16] || ''),
+      ...(Number(x[11]) > 0 ? {n: Number(x[11]), dp: num(x[13]), q: String(x[14] || ''), d: defParse_(x[15])} : {})});
   });
   const lt = rows_(sh_('Lotes'));
   const lots = lt.v.map((x, i) => {
@@ -147,7 +169,7 @@ function readAll_() {
     const events = (ev[code] || []).sort((a, b) => a.t - b.t);
     if (!events.length) events.push({a: 'rec', t: ms(x[12]) || Date.now(), kg: 0, merma: 0, mot: '', temp: null, who: 'Hoja', fefo: false});
     return {code, pid: lt.d[i][1], name: String(x[2]), cal: String(x[3]), price: num(x[4]), life: num(x[5]) || 10, lifeH: num(x[6]) || 16,
-      prov: String(x[7]), q: String(x[8]) || 'Buena', harvest: ms(x[9]), kg0: num(x[10]), jabas: num(x[11]), events};
+      prov: String(x[7]), q: String(x[8]) || 'Buena', harvest: ms(x[9]), kg0: num(x[10]), jabas: num(x[11]), lugar: String(x[16] || ''), events};
   }).filter(Boolean);
   const pr = rows_(sh_('Productos'));
   const products = pr.v.map((x, i) => ({id: String(pr.d[i][0]).padStart(2, '0'), name: String(x[1]), cal: String(x[2]), price: num(x[3]), life: num(x[4]), lifeH: num(x[5])})).filter(p => p.name);
