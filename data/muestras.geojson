@@ -1,6 +1,100 @@
 {
-    "type": "FeatureCollection",
-    "name": "muestreo_esparrago",
-    "generado": null,
-    "features": []
+  "type": "FeatureCollection",
+  "name": "muestreo_esparrago",
+  "generado": "2026-12-21T12:28:25.301Z",
+  "rev": 4,
+  "productos": [
+    {
+      "id": "01",
+      "name": "Espárrago verde Jumbo",
+      "cal": "Jumbo",
+      "price": 11,
+      "life": 12,
+      "lifeH": 18
+    },
+    {
+      "id": "02",
+      "name": "Espárrago verde XL",
+      "cal": "XL",
+      "price": 9.5,
+      "life": 12,
+      "lifeH": 18
+    },
+    {
+      "id": "03",
+      "name": "Espárrago verde Large",
+      "cal": "Large",
+      "price": 8.5,
+      "life": 12,
+      "lifeH": 18
+    },
+    {
+      "id": "04",
+      "name": "Espárrago verde Standard",
+      "cal": "Standard",
+      "price": 7,
+      "life": 10,
+      "lifeH": 16
+    },
+    {
+      "id": "05",
+      "name": "Espárrago verde puntas",
+      "cal": "Small",
+      "price": 5.5,
+      "life": 8,
+      "lifeH": 14
+    },
+    {
+      "id": "06",
+      "name": "Espárrago blanco XL",
+      "cal": "XL",
+      "price": 10,
+      "life": 10,
+      "lifeH": 16
+    }
+  ],
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -76.940699,
+          -12.215504
+        ]
+      },
+      "properties": {
+        "codigo": "012612200001",
+        "producto": "Espárrago verde Jumbo",
+        "producto_id": "01",
+        "calibre": "Jumbo",
+        "proveedor": "Diego",
+        "lugar": "Santa Anita ",
+        "accion": "Recepción",
+        "accion_id": "rec",
+        "fecha": "2026-12-21T04:59:20.149Z",
+        "t": 1797829160149,
+        "temperatura_c": 20,
+        "turiones_evaluados": null,
+        "porc_defectos": null,
+        "calidad": null,
+        "defectos": {},
+        "kg_vendidos": null,
+        "merma_kg": null,
+        "motivo_merma": null,
+        "saldo_kg": 120,
+        "responsable": "Diego",
+        "notas": "",
+        "fuera_de_orden": false,
+        "precision_gps_m": 19,
+        "lote_kg_recibidos": 120,
+        "lote_jabas": 10,
+        "lote_calidad_recepcion": "Buena",
+        "lote_cosecha": 1793898000000,
+        "lote_precio": 11,
+        "lote_vida_frio": 12,
+        "lote_vida_cosecha": 18
+      }
+    }
+  ]
 }
