@@ -26,25 +26,45 @@ Pensada para usarse en el celular, en campo, desde que el comerciante recibe el 
 
 Son supuestos de partida, no datos medidos: se calibran durante el piloto.
 
-## Datos compartidos con Google Sheets
+## Cómo funciona el despliegue
 
-La app guarda los lotes en la hoja de Google Sheets **Trazabilidad espárrago — datos** (pestañas Lotes, Movimientos, Productos, Etiquetas y Config). Todos los equipos conectados a la hoja ven los mismos lotes: la app guarda cada escaneo en 1 o 2 segundos y revisa cambios cada 6 segundos.
+```
+Celulares con la clave ──registran──▶ Hoja de Google (Apps Script) ◀──cada 5 min── GitHub Action
+                                         │ (tiempo real, ~6 s)                         │
+                                         ▼                                             ▼
+                         Inspectores ven lo mismo al instante          data/muestras.geojson (en este repo)
+                                                                                       │
+                                                              Cualquier visitante ve el histórico (solo lectura)
+```
 
-Para conectarla, una sola vez:
+- **Quien registra** entra una vez con la clave del equipo: lo que guarda va a la hoja al momento y los demás inspectores lo ven en unos segundos. Sin señal, se guarda en el celular y se envía al volver la conexión.
+- **Cualquier visitante** (sin clave) ve el histórico desde `data/muestras.geojson`, que una GitHub Action actualiza cada ~5 minutos. GitHub muestra ese archivo como mapa.
+- Cada muestra guarda la **ubicación GPS** del celular (si el usuario da permiso), así el GeoJSON tiene puntos.
 
-1. Abre la hoja → **Extensiones → Apps Script**.
-2. Borra lo que haya y pega el contenido de [`apps-script/Codigo.gs`](apps-script/Codigo.gs). Si ya lo tenías, reemplázalo por esta versión y luego en **Implementar → Gestionar implementaciones → editar → Nueva versión**.
-3. Cambia `CLAVE` por una clave tuya y guarda.
-4. **Implementar → Nueva implementación → tipo Aplicación web**. Ejecutar como: **Yo**. Quién tiene acceso: **Cualquier usuario**. Autoriza los permisos.
-5. Copia la URL que termina en `/exec`.
-6. En la app, abre «Conexión con Google Sheets», pega la URL y la clave, y pulsa Conectar.
+> El repositorio es público: el GeoJSON (con lugares, responsables y ubicaciones) también lo es.
 
-Para que otro equipo se conecte sin escribir nada, comparte este link (contiene la clave, compártelo solo con tu equipo):
-`https://jorgfernvi.github.io/trazabilidad-esparrago/?hoja=URL_EXEC&clave=TU_CLAVE`
+## Pasos para desplegar (una sola vez)
 
-Sin conexión, la app guarda los datos en el navegador de cada equipo.
+1. **Publicar la página**: en este repositorio, *Settings → Pages → Branch: `main` / `(root)` → Save*. En 1–2 minutos queda en `https://jorgfernvi.github.io/trazabilidad-esparrago/`.
+2. **Limpiar la hoja** *Trazabilidad espárrago — datos*: borra las filas 2 en adelante de las pestañas Lotes y Movimientos.
+3. **Instalar el script en la hoja**: *Extensiones → Apps Script*, pega [`apps-script/Codigo.gs`](apps-script/Codigo.gs), cambia `CLAVE` por una clave tuya y guarda. *Implementar → Nueva implementación → Aplicación web*, ejecutar como **Yo**, acceso **Cualquier usuario**, autoriza. Copia la URL que termina en `/exec`.
+4. **Decirle a la página dónde está la hoja**: edita [`config.json`](config.json) en GitHub (ícono del lápiz) y pon la URL: `{"hoja": "https://script.google.com/macros/s/…/exec"}`. Guarda con *Commit changes*.
+5. **Dar acceso a la Action**: *Settings → Secrets and variables → Actions → New repository secret*. Crea `SHEETS_URL` (la URL `/exec`) y `SHEETS_KEY` (la clave).
+6. **Probar la Action**: pestaña *Actions → Actualizar histórico GeoJSON → Run workflow*. Debe terminar en verde.
+7. **Repartir los links**:
+   - Para ver el histórico: `https://jorgfernvi.github.io/trazabilidad-esparrago/`
+   - Para registrar (cada celular, una sola vez): `https://jorgfernvi.github.io/trazabilidad-esparrago/?clave=TU_CLAVE` — compártelo solo con tu equipo.
+
+Si cambias el script más adelante: *Implementar → Gestionar implementaciones → editar → Nueva versión* (la URL no cambia).
+
+### Cuando tengas dominio propio
+
+*Settings → Pages → Custom domain*: escribe el dominio (por ejemplo `muestreo.tuempresa.pe`) y guarda. En tu proveedor de dominio crea un registro **CNAME** que apunte a `jorgfernvi.github.io`. Cuando el certificado esté listo, activa *Enforce HTTPS*. Los links viejos de github.io redirigen solos al dominio nuevo.
 
 ## Archivos
 
 - `index.html`: la aplicación completa, en un solo archivo.
-- `apps-script/Codigo.gs`: el script que conecta la hoja de Google Sheets con la app. Carga desde CDN: SheetJS (Excel), JsBarcode (códigos), jsPDF (PDF) y ZXing (lectura de fotos).
+- `apps-script/Codigo.gs`: el script que conecta la hoja de Google Sheets con la app y entrega el GeoJSON.
+- `config.json`: la URL de la hoja (Apps Script) que usa la página.
+- `data/muestras.geojson`: el histórico público, actualizado por la Action.
+- `.github/workflows/actualizar-geojson.yml` y `.github/scripts/actualizar-geojson.sh`: la actualización automática cada 5 minutos. Carga desde CDN: SheetJS (Excel), JsBarcode (códigos), jsPDF (PDF) y ZXing (lectura de fotos).

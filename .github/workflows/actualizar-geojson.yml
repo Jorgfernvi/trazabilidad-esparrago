@@ -1,0 +1,33 @@
+name: Actualizar histórico GeoJSON
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # cada 5 minutos (GitHub puede demorar unos minutos más)
+  workflow_dispatch:         # botón "Run workflow" para actualizar al momento
+
+permissions:
+  contents: write
+
+concurrency:
+  group: geojson
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar historial de la hoja
+        id: dl
+        env:
+          SHEETS_URL: ${{ secrets.SHEETS_URL }}
+          SHEETS_KEY: ${{ secrets.SHEETS_KEY }}
+        run: .github/scripts/actualizar-geojson.sh
+      - name: Guardar en el repositorio
+        if: steps.dl.outputs.cambio == 'si'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/muestras.geojson
+          git commit -m "Histórico actualizado"
+          git push

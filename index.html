@@ -155,9 +155,9 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
 
 <section class="view" id="v-ajustes">
   <details id="shpanel" open><summary>Conexión con Google Sheets</summary>
-    <p>Conecta la app a la hoja de Google Sheets para que todos los equipos compartan los mismos lotes. Si en campo no hay señal, los registros se guardan en el celular y se envían solos al volver la conexión.</p>
+    <p>Sin clave, la página muestra el histórico público (solo lectura). Con la clave del equipo, registras muestras y se guardan al momento en la hoja de Google Sheets, compartida por todos. Si en campo no hay señal, los registros se envían solos al volver la conexión.</p>
     <div class="fields"><div style="grid-column:span 2"><label for="shu">URL de la aplicación web</label><input id="shu" placeholder="https://script.google.com/macros/s/…/exec"></div><div><label for="shk">Clave</label><input id="shk" type="password" autocomplete="off"></div></div>
-    <div class="btns"><button class="btn pri" id="bShOn" type="button">Conectar</button><button class="btn" id="bShOff" type="button">Desconectar</button><button class="btn" id="bShPush" type="button">Subir los datos de este equipo a la hoja</button></div>
+    <div class="btns"><button class="btn pri" id="bShOn" type="button">Entrar para registrar</button><button class="btn" id="bShOff" type="button">Salir</button><button class="btn" id="bShPush" type="button">Subir los datos de este equipo a la hoja</button></div>
     <p class="small mut" id="shm"></p></details>
   <details><summary>Lista de productos</summary>
     <p class="small mut">El N° va al inicio del código de barras. «Vida en frío»: días que dura desde la recepción si no se sabe la cosecha.</p>
@@ -248,7 +248,7 @@ let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 const empty=()=>({lots:[],products:PROD(),labels:{},batch:[],seq:0,cfg:{...CFG0},sel:null,hist:[],last:{}});
 if(!S||!Array.isArray(S.lots))S=empty();
 S.hist=S.hist||[];S.products=Array.isArray(S.products)?S.products:PROD();S.labels=S.labels||{};S.batch=S.batch||[];S.seq=S.seq||0;S.cfg={...CFG0,...(S.cfg||{})};S.last=S.last||{};
-let DB=null,RO=false,SH=null,SHQ=[],SHB=false,shRev=-1,shTimer=0;const LKEY=KEY+'-vista',SHKEY='traza-esp-sheets',QKEY='traza-esp-cola-v3';
+let PUB=false,PUBT=0,pubTimer=0,CONF={},DB=null,RO=false,SH=null,SHQ=[],SHB=false,shRev=-1,shTimer=0;const LKEY=KEY+'-vista',SHKEY='traza-esp-sheets',QKEY='traza-esp-cola-v3';
 const SHEETS_URL_DEFAULT='';
 const save=()=>{try{const v=DB||SH;localStorage.setItem(v?LKEY:KEY,JSON.stringify(v?{batch:S.batch,sel:S.sel,seq:S.seq,last:S.last}:S))}catch(e){}};
 const find=c=>S.lots.find(l=>l.code===c);
@@ -295,8 +295,8 @@ function newCode(pid){let code;do{S.seq=(S.seq%9999)+1;code=(pid||'00')+today6()
 /* sincronización: Claude (db) o Google Sheets; sin ellas, este equipo */
 const lid=c=>String(c).replace(/[^A-Za-z0-9_\-~:@+]/g,'_').slice(0,150)||'x';
 const WQ={};let dbMode='local';
-function setSt(m){const was=dbMode;dbMode=m;if((was==='local')!==(m==='local')&&$('v-muestrear').classList.contains('on')&&[1,'done'].includes(W.step))setTimeout(wizard);const n=SHQ.length,t={local:'Solo este equipo',loading:'Conectando…',live:'En vivo · compartido',stale:'Sin conexión',ro:'En vivo · solo lectura',sh:'Google Sheets · al día',shsave:'Guardando en Sheets…',sherr:n?`Sin señal · ${n} por enviar`:'Sin conexión con Sheets',shkey:'Clave de Sheets incorrecta',shload:'Conectando con Sheets…'}[m];
-  $('dbst').textContent=t;$('sync').className='sync '+(['live','sh'].includes(m)?'ok':['stale','sherr','shkey'].includes(m)?'err':['loading','shsave','shload'].includes(m)?'wait':'');}
+function setSt(m){const was=dbMode;dbMode=m;if((was==='local')!==(m==='local')&&$('v-muestrear').classList.contains('on')&&[1,'done'].includes(W.step))setTimeout(wizard);const n=SHQ.length,t={local:'Solo este equipo',loading:'Conectando…',live:'En vivo · compartido',stale:'Sin conexión',ro:'En vivo · solo lectura',sh:'Google Sheets · al día',shsave:'Guardando en Sheets…',sherr:n?`Sin señal · ${n} por enviar`:'Sin conexión con Sheets',shkey:'Clave de Sheets incorrecta',shload:'Conectando con Sheets…',pub:`Histórico · solo lectura${PUBT?' · '+new Date(PUBT).toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'}):''}`}[m];
+  $('dbst').textContent=t;$('sync').className='sync '+(['live','sh','pub'].includes(m)?'ok':['stale','sherr','shkey'].includes(m)?'err':['loading','shsave','shload'].includes(m)?'wait':'');}
 function toast(t){if($('v-muestrear').classList.contains('on')&&W.step!=='done'){W.err=t;wizard();}else $('iom').textContent=t;}
 function dbErr(e){const c=e&&e.code;if(c==='invalid_argument'){RO=true;setSt('ro');toast('No se guardó: tu acceso es de solo lectura.');}
   else if(c==='quota_exceeded')toast('Se llenó el espacio de datos compartidos.');else if(c==='revoked')setSt('stale');else toast('No se pudo guardar. Revisa la conexión.');}
@@ -307,7 +307,7 @@ const delLot=c=>{if(SH)return shOp({op:'dellot',code:c});qrun('lots/'+lid(c),()=
 const putProducts=()=>SH?shOp({op:'products',list:clone(S.products)}):qrun('config/products',()=>DB.doc('config/products').set({list:clone(S.products)}));
 let cfgT=0;const putCfg=()=>{clearTimeout(cfgT);cfgT=setTimeout(()=>SH?shOp({op:'cfg',cfg:{...S.cfg}}):qrun('config/settings',()=>DB.doc('config/settings').set({...S.cfg})),700);};
 const putLabel=c=>SH?shOp({op:'label',label:{...S.labels[c],code:c}}):qrun('labels/'+lid(c),()=>DB.doc('labels/'+lid(c)).set(clone(S.labels[c])));
-const canW=()=>{if(RO){toast('Tu acceso es de solo lectura. Pide acceso de Colaborador.');return false;}return true;};
+const canW=()=>{if(RO){toast(PUB?'Estás viendo el histórico. Para registrar, entra con la clave del equipo en Ajustes → Conexión.':'Tu acceso es de solo lectura. Pide acceso de Colaborador.');return false;}return true;};
 const saveQ=()=>{try{localStorage.setItem(QKEY,JSON.stringify(SHQ));}catch(e){}};
 function shOp(o){SHQ.push(o);saveQ();shFlush();}
 async function shFlush(){if(!SH||SHB||!SHQ.length)return;SHB=true;const ops=SHQ.slice();setSt('shsave');
@@ -323,7 +323,7 @@ async function shPull(force){if(!SH||(document.hidden&&!force))return;
     drawProducts();render();if(dbMode!=='shsave')setSt('sh');}catch(e){if(dbMode!=='shsave')setSt('sherr');}}
 function shConnect(url,key,quiet){url=String(url||'').trim();key=String(key||'').trim();
   if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)||!key){$('shm').textContent='Escribe la URL de la aplicación web (empieza con https://script.google.com/) y la clave.';return;}
-  SH={url,key};try{localStorage.setItem(SHKEY,JSON.stringify(SH));}catch(e){}$('shu').value=url;$('shk').value=key;
+  SH={url,key};PUB=false;RO=false;clearInterval(pubTimer);pubTimer=0;try{localStorage.setItem(SHKEY,JSON.stringify(SH));}catch(e){}$('shu').value=url;$('shk').value=key;
   setSt('shload');shRev=-1;S.hist=[];if(SHQ.length)shFlush();else shPull(true);clearInterval(shTimer);shTimer=setInterval(()=>{if(SHQ.length)shFlush();else shPull(false);},6000);if(!quiet)$('shm').textContent='Conectado. Los datos ahora vienen de la hoja.';}
 
 /* asistente de muestreo */
@@ -339,7 +339,7 @@ function lotCard(l){const s=stock(l),d=rem(l),[st,k]=s>0?stOf(d):['Agotado','mut
   <div><span>Vida restante</span><strong class="${k==='err'?'bad':''}">${s>0?n1(Math.max(0,d))+' días':'—'}</strong><br><span class="pill ${k}">${st}</span></div></div>
   ${s>0?`<div class="todo">${esc(todo(l,d))}</div>`:''}</div>`;}
 function sugAct(l){const L=loc(l),d=rem(l);if(L==='rec')return'cam';if(d<=1)return L==='exh'?'ven':'exh';return'mue';}
-const localBanner=()=>(DB||SH)?'':`<div class="local" role="note">Lo que registres aquí se guarda solo en este equipo y no se verá en otros. Para compartir: abre el link de Claude con tu cuenta, o conecta Google Sheets en Ajustes.</div>`;
+const localBanner=()=>(DB||SH)?'':PUB?`<div class="local" role="note">Estás viendo el histórico (se actualiza cada 5–10 min). Para registrar muestras, entra con la clave del equipo en Ajustes → Conexión.</div>`:`<div class="local" role="note">Lo que registres aquí se guarda solo en este equipo y no se verá en otros. Para compartir, entra con la clave del equipo en Ajustes → Conexión.</div>`;
 function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.code):null;
   if(W.step===2&&!l)W.step=1;
   if(W.step===1){const A=active().slice(0,6);
@@ -369,6 +369,7 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
   else if(W.step===3){const A=W.isNew?'rec':W.act,s=l?stock(l):+W.kg||0;
     const kgF=A==='ven'?['Kg vendidos',`Saldo: ${n1(s)} kg. Vacío = todo el saldo.`]:A==='mer'?['Kg de merma',`Saldo: ${n1(s)} kg`]:(A==='cam'||A==='exh')?['Peso actual del lote (opcional)','Si lo pesas, la diferencia con el saldo se registra como merma.']:null;
     h=`<section>${prog(3,'Muestra')}<h2 class="stitle">${A==='rec'?'Muestra de recepción':A==='mue'?'Control de calidad':AN[A]}</h2><p class="ssub mono">${esc(W.auto?'Lote nuevo':W.code)}</p>
+    <p class="small mut" id="geo" style="margin:-8px 0 14px"></p>
     <label for="wt">Temperatura del producto (°C)</label><div class="stepper"><button type="button" data-step="temp" data-d="-0.5" aria-label="Bajar temperatura">−</button><input id="wt" data-f="temp" type="number" step="0.1" inputmode="decimal" value="${esc(W.temp)}" placeholder="—"><button type="button" data-step="temp" data-d="0.5" aria-label="Subir temperatura">+</button></div>
     ${kgF?`<div class="sec"><label for="wkg">${kgF[0]}</label><input id="wkg" data-f="kg" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(W.kg)}"><p class="small mut" style="margin:4px 0 0">${kgF[1]}</p>
       ${A==='mer'?`<label for="wmo" style="margin-top:12px">Motivo</label><select id="wmo" data-f="mot">${MOT.map(m=>`<option ${m===W.mot?'selected':''}>${m}</option>`).join('')}</select>`:''}</div>`:''}
@@ -383,6 +384,7 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
   else if(W.step===4){const A=W.isNew?'rec':W.act,st=smpStats(),p=S.products.find(x=>x.id===W.pid)||{};
     const rows=[['Lote',W.auto?'Código nuevo al guardar':W.code],['Acción',AN[A]],...(W.isNew?[['Producto',p.name||'—'],['Lugar',W.lugar||'—'],['Proveedor',W.prov||'—'],['Kg recibidos',n1(+W.kg||0)+' kg']]:[]),
       ['Temperatura',W.temp===''?'—':n1(W.temp)+' °C'],...(A==='ven'?[['Kg vendidos',W.kg===''?'Todo el saldo':n1(W.kg)+' kg']]:[]),...(A==='mer'?[['Merma',n1(+W.kg||0)+' kg · '+W.mot]]:[]),...((A==='cam'||A==='exh')&&W.kg!==''?[['Peso medido',n1(W.kg)+' kg']]:[]),
+      ['Ubicación GPS',W.geo?`${W.geo.lat.toFixed(5)}, ${W.geo.lng.toFixed(5)}`:'Sin GPS'],
       ...(W.smp?[['Muestra',`${st.s} de ${st.n} turiones con defecto (${n1(st.dp)}%)`],['Calidad',st.q+(W.qo?' (manual)':'')]]:[['Muestra','No se tomó']]),['Responsable',W.who||'—']];
     h=`<section>${prog(4,'Guardar')}<h2 class="stitle">Revisa y guarda</h2><ul class="sumlist">${rows.map(r=>`<li><span>${r[0]}</span><b>${esc(r[1])}</b></li>`).join('')}</ul>
     <p class="msg err">${esc(W.err)}</p><div class="navrow"><button class="big ghost" type="button" data-w="back">Corregir</button><button class="big acc" type="button" data-w="save">Guardar</button></div></section>`;}
@@ -393,8 +395,16 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
     <div style="display:grid;gap:10px;margin-top:18px"><button class="big acc" type="button" data-w="new">${CAM}Nueva muestra</button><button class="big ghost" type="button" data-w="again">Otra acción con este lote</button><a class="big ghost" href="#lotes">Ver orden de salida</a></div></section>`;}
   el.innerHTML=h;
   if(W.step===3&&W.smp)drawQ();
+  if(W.step===3){drawGeo();if(!W.geoAsked)getGeo();}
   if(W.step==='done'&&W.saved.isNew&&window.JsBarcode){try{JsBarcode($('donebc'),W.saved.code,{format:'CODE128',width:2.4,height:80,fontSize:20,margin:10,background:'#ffffff',lineColor:'#000000'});}catch(e){}}
   if(W.step===1)setCamSt();}
+function drawGeo(){const el=$('geo');if(!el)return;el.textContent='';
+  const t=W.geo?`Ubicación GPS: ${W.geo.lat.toFixed(5)}, ${W.geo.lng.toFixed(5)} (±${Math.round(W.geo.acc)} m) `:W.geoMsg||'Sin ubicación GPS. ';el.append(t);
+  const b=document.createElement('button');b.type='button';b.className='lnk';b.textContent=W.geo?'Actualizar':'Tomar ubicación';b.style.fontFamily='Inter,sans-serif';b.addEventListener('click',getGeo);el.append(b);}
+function getGeo(){W.geoAsked=true;if(!navigator.geolocation){W.geoMsg='Este equipo no da ubicación. ';return drawGeo();}W.geoMsg='Buscando ubicación… ';drawGeo();
+  try{navigator.geolocation.getCurrentPosition(p=>{W.geo={lat:r6(p.coords.latitude),lng:r6(p.coords.longitude),acc:Math.round(p.coords.accuracy)};W.geoMsg='';drawGeo();},
+    e=>{W.geoMsg=e&&e.code===1?'Sin permiso de ubicación. ':'No se pudo obtener la ubicación. ';drawGeo();},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});}catch(e){W.geoMsg='Ubicación no disponible aquí. ';drawGeo();}}
+const r6=x=>Math.round(x*1e6)/1e6;
 function drawQ(){const st=smpStats(),el=$('qres');if(el)el.innerHTML=`<div><span class="small mut">${st.s} de ${st.n} turiones con defecto</span><br><b>${n1(st.dp)}% con defecto</b></div><span class="pill ${QK[st.q]}" style="font-size:17px">Calidad ${st.q}${W.qo?' (manual)':''}</span>`;}
 function pick(raw){raw=String(raw||'').trim();if(!raw)return;const p=parse(raw),l=find(p.code);
   if(l){W={...W0(),code:l.code,step:2};S.sel=l.code;}
@@ -403,7 +413,7 @@ function pick(raw){raw=String(raw||'').trim();if(!raw)return;const p=parse(raw),
 function go(v){if(location.hash!=='#'+v)location.hash=v;else showView();}
 function commit(){if(!canW())return;const A=W.isNew?'rec':W.act,st=smpStats(),temp=W.temp===''?null:+W.temp,now=Date.now();
   const sm=W.smp?{n:st.n,d:Object.fromEntries(Object.entries(W.d).filter(([,v])=>v>0)),dp:st.dp,q:st.q}:{};
-  const base={t:now,temp,who:W.who||'Inspector',fefo:false,lugar:W.lugar||'',notas:W.notas||'',...sm};
+  const base={t:now,temp,who:W.who||'Inspector',fefo:false,lugar:W.lugar||'',notas:W.notas||'',...sm,...(W.geo?{lat:W.geo.lat,lng:W.geo.lng,acc:W.geo.acc}:{})};
   S.last={who:W.who,lugar:W.lugar,pid:W.pid};
   if(W.isNew){const p=S.products.find(x=>x.id===W.pid)||{},kg=+W.kg;if(!(kg>0)){W.err='Faltan los kg recibidos.';return wizard();}
     const code=W.auto?newCode(p.id):W.code,i=W.info||{},fromLabel=!!S.labels[code];
@@ -483,7 +493,7 @@ function detail(){const l=find(S.sel),el=$('det');if(!l){el.innerHTML='<div clas
     return`<li><i class="${e.a==='ven'?'v':e.a==='mer'?'m':e.a==='mue'?'q':''}"></i><div class="row"><b>${AN[e.a]}${e.a==='ven'?` · ${n1(e.kg)} kg`:''}</b><small>${esc(fs(e.t))}</small></div>
     <small>${esc(e.who)}${e.temp!=null?` · <span class="${hot?'bad':''}">${esc(n1(e.temp))} °C</span>`:''} · saldo ${n1(bal)} kg${e.fefo?' · <span class="bad">fuera de orden</span>':''}</small>
     ${e.n?`<div class="small">Muestra: ${n1(e.dp)}% con defecto de ${esc(e.n)} turiones · <span class="pill ${QK[e.q]||'mut'}">${esc(e.q)}</span>${defTxt(e.d)?`<br><span class="mut">${esc(defTxt(e.d))}</span>`:''}</div>`:''}
-    ${+e.merma?`<div class="small bad">Merma ${n1(e.merma)} kg · ${esc(e.mot)}</div>`:''}${e.notas?`<div class="small mut">${esc(e.notas)}</div>`:''}</li>`;}).join('');
+    ${+e.merma?`<div class="small bad">Merma ${n1(e.merma)} kg · ${esc(e.mot)}</div>`:''}${e.notas?`<div class="small mut">${esc(e.notas)}</div>`:''}${e.lat!=null?`<div class="small"><a href="https://www.google.com/maps?q=${+e.lat},${+e.lng}" target="_blank" rel="noopener">Ver en mapa</a></div>`:''}</li>`;}).join('');
   el.innerHTML=`${lotCard(l)}${stock(l)>0?`<button class="big acc" type="button" data-sample="${esc(l.code)}" style="margin-bottom:14px">${CAM}Tomar muestra de este lote</button>`:''}<div class="card" style="padding:0"><ol class="tl">${items}</ol></div>`;}
 
 /* reportes */
@@ -521,8 +531,8 @@ const LOCALDL={save:async({filename,data})=>{const ext=filename.split('.').pop()
 function book(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active();
   const add=(n,aoa,w)=>{const ws=X.aoa_to_sheet(aoa);ws['!cols']=w.map(x=>({wch:x}));X.book_append_sheet(wb,ws,n);};
   add('Orden de salida',[['Orden','Código','Producto','Lugar','Ubicación','Saldo kg','Calidad actual','Vida restante (días)','Estado','Qué hacer'],...A.map((x,i)=>[i+1,x.l.code,x.l.name,x.l.lugar||'',AN[loc(x.l)],stock(x.l),qNow(x.l),r1(Math.max(0,x.d)),stOf(x.d)[0],todo(x.l,x.d)])],[7,15,26,24,15,9,12,12,15,55]);
-  add('Muestras y movimientos',[['Fecha y hora','Código','Producto','Lugar','Acción','Temperatura °C','Turiones evaluados','Con defecto','% con defecto','Calidad','Detalle de defectos','Kg vendidos','Merma kg','Motivo merma','Saldo kg','Responsable','Notas','Fuera de orden'],
-    ...R.map(r=>{const e=r.e,s=Object.values(e.d||{}).reduce((a,b)=>a+b,0);return[ft(e.t),r.l.code,r.l.name,e.lugar||r.l.lugar||'',AN[e.a]||e.a,e.temp==null?'':e.temp,e.n||'',e.n?s:'',e.n?e.dp:'',e.q||'',defTxt(e.d),e.a==='ven'?+e.kg:'',+e.merma||'',e.mot||'',r.a,e.who,e.notas||'',e.fefo?'Sí':''];})],[18,15,26,24,18,12,10,10,10,10,40,10,10,20,10,14,24,12]);
+  add('Muestras y movimientos',[['Fecha y hora','Código','Producto','Lugar','Acción','Temperatura °C','Turiones evaluados','Con defecto','% con defecto','Calidad','Detalle de defectos','Kg vendidos','Merma kg','Motivo merma','Saldo kg','Responsable','Notas','Fuera de orden','Latitud','Longitud'],
+    ...R.map(r=>{const e=r.e,s=Object.values(e.d||{}).reduce((a,b)=>a+b,0);return[ft(e.t),r.l.code,r.l.name,e.lugar||r.l.lugar||'',AN[e.a]||e.a,e.temp==null?'':e.temp,e.n||'',e.n?s:'',e.n?e.dp:'',e.q||'',defTxt(e.d),e.a==='ven'?+e.kg:'',+e.merma||'',e.mot||'',r.a,e.who,e.notas||'',e.fefo?'Sí':'',e.lat??'',e.lng??''];})],[18,15,26,24,18,12,10,10,10,10,40,10,10,20,10,14,24,12,11,11]);
   add('Lotes',[['Código','Producto','Proveedor','Lugar','Recibido','Calidad al recibir','Calidad actual','Kg recibidos','Kg vendidos','Merma kg','Saldo kg','Vida restante (días)','Estado'],
     ...S.lots.map(l=>{const s=stock(l),d=rem(l);return[l.code,l.name,l.prov,l.lugar||'',ft(recT(l)),l.q,qNow(l),l.kg0,r1(sold(l)),r1(mer(l)),s,s>0?r1(Math.max(0,d)):'',s>0?stOf(d)[0]:'Agotado'];})],[15,26,18,24,18,12,12,11,11,10,9,12,15]);
   const M=R.filter(r=>r.e.n),tot=M.reduce((a,r)=>a+(+r.e.n||0),0);
@@ -599,7 +609,7 @@ $('drvAuto').addEventListener('change',e=>{DRV.auto=e.target.checked;if(DB&&OWNE
 
 /* conexión Sheets, demo y respaldo */
 $('bShOn').addEventListener('click',()=>shConnect($('shu').value,$('shk').value));
-$('bShOff').addEventListener('click',()=>{SH=null;clearInterval(shTimer);try{localStorage.removeItem(SHKEY);}catch(e){}try{const L=JSON.parse(localStorage.getItem(KEY));if(L&&Array.isArray(L.lots))S={...S,...L};}catch(e){}setSt('local');render();$('shm').textContent='Desconectado. Se usan los datos de este equipo.';});
+$('bShOff').addEventListener('click',()=>{SH=null;clearInterval(shTimer);try{localStorage.removeItem(SHKEY);}catch(e){}S={...S,lots:[]};setSt('local');render();pubLoad();$('shm').textContent='Saliste. Ahora ves el histórico público.';});
 $('bShPush').addEventListener('click',()=>{if(!SH){$('shm').textContent='Primero conéctate.';return;}let L=null;try{L=JSON.parse(localStorage.getItem(KEY));}catch(e){}
   if(!L||!Array.isArray(L.lots)){$('shm').textContent='Este equipo no tiene datos propios para subir.';return;}S.lots=L.lots;render();shOp({op:'replace',data:{lots:L.lots,products:L.products||S.products,labels:L.labels||{},cfg:L.cfg||S.cfg}});$('shm').textContent='Subiendo los datos de este equipo; reemplazan los lotes de la hoja.';});
 let armE=0;$('bEmpty').addEventListener('click',()=>{if(!canW())return;if(!armE){armE=1;$('bEmpty').textContent='Confirmar: borrar todos los lotes';$('iom').textContent='Vuelve a pulsar para confirmar. Productos y etiquetas se conservan.';setTimeout(()=>{armE=0;$('bEmpty').textContent='Vaciar lotes para una demo desde cero';},6000);return;}
@@ -628,16 +638,31 @@ function showView(){const v=VIEWS.includes(location.hash.slice(1))?location.hash
   if(v==='muestrear')wizard();}
 addEventListener('hashchange',showView);
 
+/* histórico público (versión GitHub): lee data/muestras.geojson, que una GitHub Action actualiza cada ~5 min */
+function fromGeo(gj){const by={};(gj.features||[]).forEach(f=>{const p=f.properties||{},c=String(p.codigo||'');if(!c)return;
+  const g=f.geometry&&f.geometry.type==='Point'&&Array.isArray(f.geometry.coordinates)?f.geometry.coordinates:null;
+  const l=by[c]=by[c]||{code:c,pid:String(p.producto_id||''),name:String(p.producto||'Espárrago'),cal:String(p.calibre||''),prov:String(p.proveedor||''),lugar:String(p.lugar||''),q:String(p.lote_calidad_recepcion||'Buena'),
+    harvest:+p.lote_cosecha||null,kg0:+p.lote_kg_recibidos||0,jabas:+p.lote_jabas||0,price:+p.lote_precio||0,life:+p.lote_vida_frio||10,lifeH:+p.lote_vida_cosecha||16,events:[]};
+  const e={a:AN[p.accion_id]?p.accion_id:'rec',t:+p.t||Date.parse(p.fecha)||0,kg:+p.kg_vendidos||0,merma:+p.merma_kg||0,mot:String(p.motivo_merma||''),temp:p.temperatura_c==null?null:+p.temperatura_c,who:String(p.responsable||''),fefo:!!p.fuera_de_orden,lugar:String(p.lugar||''),notas:String(p.notas||'')};
+  if(+p.turiones_evaluados>0)Object.assign(e,{n:+p.turiones_evaluados,dp:+p.porc_defectos||0,q:String(p.calidad||''),d:p.defectos&&typeof p.defectos==='object'?p.defectos:{}});
+  if(g)Object.assign(e,{lng:+g[0],lat:+g[1],acc:p.precision_gps_m==null?null:+p.precision_gps_m});l.events.push(e);});
+  return Object.values(by).map(l=>(l.events.sort((a,b)=>a.t-b.t),l)).filter(l=>l.events.length&&l.events[0].a==='rec').sort((a,b)=>recT(b)-recT(a));}
+async function pubLoad(){if(SH||DB)return;try{const r=await fetch('data/muestras.geojson?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const gj=await r.json();if(gj.type!=='FeatureCollection')return;
+  PUB=true;RO=true;PUBT=Date.parse(gj.generado)||Date.now();S.lots=fromGeo(gj);if(Array.isArray(gj.productos)&&gj.productos.length)S.products=gj.productos;drawProducts();render();setSt('pub');
+  if(!pubTimer)pubTimer=setInterval(pubLoad,120000);}catch(e){}}
+const canW0=canW;
+
 /* inicio */
 try{['traza-esp-v1','traza-esp-v2','traza-esp-v2-vista','traza-esp-cola','traza-v1'].forEach(k=>localStorage.removeItem(k));}catch(e){}
 try{SHQ=JSON.parse(localStorage.getItem(QKEY))||[];}catch(e){SHQ=[];}
 drawProducts();fillCfg();render();showView();setSt('local');
 addEventListener('online',()=>{if(SH)shFlush();});
-if(!window.claude){let saved=null;try{saved=JSON.parse(localStorage.getItem(SHKEY));}catch(e){}
-  const q=new URLSearchParams(location.search),qk=q.get('clave'),qu=q.get('hoja')||SHEETS_URL_DEFAULT;
+if(!window.claude)(async()=>{try{const r=await fetch('config.json',{cache:'no-store'});if(r.ok)CONF=await r.json();}catch(e){}
+  const hoja=(CONF&&typeof CONF.hoja==='string'&&CONF.hoja)||SHEETS_URL_DEFAULT;let saved=null;try{saved=JSON.parse(localStorage.getItem(SHKEY));}catch(e){}
+  const q=new URLSearchParams(location.search),qk=q.get('clave'),qu=q.get('hoja')||hoja;if(hoja)$('shu').value=hoja;
   if(qk){shConnect(qu,qk,true);try{history.replaceState(null,'',location.pathname+location.hash);}catch(e){}}
-  else if(saved&&saved.url&&saved.key)shConnect(saved.url,saved.key,true);
-  else if(SHEETS_URL_DEFAULT)$('shu').value=SHEETS_URL_DEFAULT;}
+  else if(saved&&saved.key&&(saved.url||hoja))shConnect(saved.url||hoja,saved.key,true);
+  else pubLoad();})();
 else $('shpanel').style.display='none';
 (async()=>{if(!(window.claude&&claude.use))return;let db=null;try{db=await claude.use('db');}catch(e){}if(!db)return;
   DB=db;let pv={};try{pv=JSON.parse(localStorage.getItem(LKEY))||{};}catch(e){}

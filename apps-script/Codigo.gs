@@ -9,7 +9,7 @@ const DEF = {esp: 'Espigado (punta abierta)', tor: 'Torcido / curvo', cal: 'Fuer
 const ACCR = Object.fromEntries(Object.entries(ACC).map(([k, v]) => [v, k]));
 const H = {
   Lotes: ['Código', 'Producto ID', 'Producto', 'Calibre', 'Precio S/ kg', 'Vida en frío (días)', 'Vida desde cosecha (días)', 'Proveedor', 'Calidad', 'Fecha cosecha', 'Kg recibidos', 'Jabas', 'Recibido', 'Kg vendidos', 'Merma kg', 'Saldo kg', 'Lugar / comerciante'],
-  Movimientos: ['Fecha y hora', 'Código', 'Acción', 'Kg vendidos', 'Merma kg', 'Motivo', 'Temperatura °C', 'Responsable', 'Fuera de orden', 't', 'Lugar', 'Turiones evaluados', 'Con defecto', '% con defecto', 'Calidad', 'Detalle de defectos', 'Notas'],
+  Movimientos: ['Fecha y hora', 'Código', 'Acción', 'Kg vendidos', 'Merma kg', 'Motivo', 'Temperatura °C', 'Responsable', 'Fuera de orden', 't', 'Lugar', 'Turiones evaluados', 'Con defecto', '% con defecto', 'Calidad', 'Detalle de defectos', 'Notas', 'Latitud', 'Longitud', 'Precisión GPS (m)'],
   Productos: ['N°', 'Producto', 'Calibre', 'S/ por kg', 'Vida en frío (días)', 'Vida desde cosecha (días)'],
   Etiquetas: ['Código', 'Producto ID', 'Producto', 'Calibre', 'Precio S/ kg', 'Vida en frío (días)', 'Vida desde cosecha (días)', 'Proveedor', 'Kg', 'Jabas', 'Fecha cosecha', 'Generada'],
   Config: ['Clave', 'Valor']
@@ -45,6 +45,7 @@ function onEdit() { bump_(); }
 function doGet(e) {
   if ((e.parameter.key || '') !== CLAVE) return json_({error: 'clave'});
   if (e.parameter.action === 'rev') return json_({rev: rev_()});
+  if (e.parameter.action === 'geojson') return json_(geojson_(readAll_()));
   return json_(readAll_());
 }
 
@@ -99,7 +100,8 @@ function evRow_(code, e) {
   const s = Object.values(e.d || {}).reduce((a, b) => a + b, 0);
   return [new Date(e.t), code, ACC[e.a] || e.a, e.a === 'ven' ? Number(e.kg) || 0 : '', Number(e.merma) || '', e.mot || '',
     e.temp == null ? '' : e.temp, e.who || '', e.fefo ? 'Sí' : '', e.t,
-    e.lugar || '', e.n || '', e.n ? s : '', e.n ? e.dp : '', e.q || '', defTxt_(e.d), e.notas || ''];
+    e.lugar || '', e.n || '', e.n ? s : '', e.n ? e.dp : '', e.q || '', defTxt_(e.d), e.notas || '',
+    e.lat == null ? '' : e.lat, e.lng == null ? '' : e.lng, e.acc == null ? '' : e.acc];
 }
 
 function upsertLot_(l) {
@@ -160,6 +162,7 @@ function readAll_() {
     (ev[c] = ev[c] || []).push({a: ACCR[x[2]] || 'rec', t: Number(x[9]) || ms(x[0]) || Date.now(), kg: num(x[3]), merma: num(x[4]),
       mot: String(x[5] || ''), temp: x[6] === '' ? null : Number(x[6]), who: String(x[7] || ''), fefo: x[8] === 'Sí',
       lugar: String(x[10] || ''), notas: String(x[16] || ''),
+      ...(x[17] !== '' && x[17] != null && x[18] !== '' && x[18] != null ? {lat: Number(x[17]), lng: Number(x[18]), acc: x[19] === '' ? null : Number(x[19])} : {}),
       ...(Number(x[11]) > 0 ? {n: Number(x[11]), dp: num(x[13]), q: String(x[14] || ''), d: defParse_(x[15])} : {})});
   });
   const lt = rows_(sh_('Lotes'));
@@ -182,4 +185,31 @@ function readAll_() {
   const cf = rows_(sh_('Config')), cfg = {};
   cf.v.forEach(x => { if (x[0] !== '') cfg[String(x[0])] = Number(x[1]); });
   return {rev: rev_(), lots, products, labels, cfg};
+}
+
+/** Historial completo como GeoJSON: un punto por registro (sin GPS: geometry null). */
+function geojson_(all) {
+  const features = [];
+  all.lots.forEach(l => {
+    let saldo = l.kg0;
+    l.events.forEach(e => {
+      saldo = Math.round((saldo - (e.a === 'ven' ? e.kg || 0 : 0) - (e.merma || 0)) * 10) / 10;
+      features.push({
+        type: 'Feature',
+        geometry: e.lat != null && e.lng != null ? {type: 'Point', coordinates: [e.lng, e.lat]} : null,
+        properties: {
+          codigo: l.code, producto: l.name, producto_id: l.pid, calibre: l.cal, proveedor: l.prov,
+          lugar: e.lugar || l.lugar || '', accion: ACC[e.a] || e.a, accion_id: e.a,
+          fecha: new Date(e.t).toISOString(), t: e.t, temperatura_c: e.temp,
+          turiones_evaluados: e.n || null, porc_defectos: e.n ? e.dp : null, calidad: e.q || null, defectos: e.d || {},
+          kg_vendidos: e.a === 'ven' ? e.kg : null, merma_kg: e.merma || null, motivo_merma: e.mot || null,
+          saldo_kg: saldo, responsable: e.who || '', notas: e.notas || '', fuera_de_orden: !!e.fefo, precision_gps_m: e.acc == null ? null : e.acc,
+          lote_kg_recibidos: l.kg0, lote_jabas: l.jabas, lote_calidad_recepcion: l.q, lote_cosecha: l.harvest,
+          lote_precio: l.price, lote_vida_frio: l.life, lote_vida_cosecha: l.lifeH
+        }
+      });
+    });
+  });
+  return {type: 'FeatureCollection', name: 'muestreo_esparrago', generado: new Date().toISOString(), rev: all.rev,
+    productos: all.products, features};
 }
