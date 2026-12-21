@@ -10,6 +10,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <style>
 /* VOICE: herramienta de campo: frases cortas, botones grandes, un paso por pantalla.
@@ -527,7 +528,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)
 /* Excel */
 const LOCALDL={save:async({filename,data})=>{const ext=filename.split('.').pop(),T={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pdf:'application/pdf'};
   const u=URL.createObjectURL(new Blob([data],{type:T[ext]||'application/octet-stream'})),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return{status:'saved'};}};
-function book(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active();
+function bookWB(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active();
   const add=(n,aoa,w)=>{const ws=X.aoa_to_sheet(aoa);ws['!cols']=w.map(x=>({wch:x}));X.book_append_sheet(wb,ws,n);};
   add('Orden de salida',[['Orden','Código','Producto','Lugar','Ubicación','Saldo kg','Calidad actual','Vida restante (días)','Estado','Qué hacer'],...A.map((x,i)=>[i+1,x.l.code,x.l.name,x.l.lugar||'',AN[loc(x.l)],stock(x.l),qNow(x.l),r1(Math.max(0,x.d)),stOf(x.d)[0],todo(x.l,x.d)])],[7,15,26,24,15,9,12,12,15,55]);
   add('Muestras y movimientos',[['Fecha y hora','Código','Producto','Lugar','Acción','Turiones evaluados','Con defecto','% con defecto','Calidad','Detalle de defectos','Kg vendidos','Merma kg','Motivo merma','Saldo kg','Responsable','Notas','Fuera de orden','Latitud','Longitud'],
@@ -537,13 +538,63 @@ function book(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active()
   const M=R.filter(r=>r.e.n),tot=M.reduce((a,r)=>a+(+r.e.n||0),0);
   add('Defectos',[['Defecto','Turiones','% de los evaluados'],...DEF.map(([k,n])=>{const s=M.reduce((a,r)=>a+(+(r.e.d||{})[k]||0),0);return[n,s,tot?r1(s/tot*100):0];}),['Turiones evaluados en total',tot,'']],[28,10,16]);
   add('Productos',[['N°','Producto','Calibre','S/ por kg','Vida en frío (días)','Vida desde cosecha (días)'],...S.products.map(p=>[p.id,p.name,p.cal,p.price,p.life,p.lifeH])],[6,28,10,10,16,20]);
-  return XLSX.write(wb,{bookType:'xlsx',type:'array'});}
+  /* pestaña Gráficas: tablas con fórmulas sobre las otras pestañas + gráficos que las leen */
+  const G=[],C=[],put=(r,c,v)=>{(G[r]=G[r]||[])[c]=v;};const MM="'Muestras y movimientos'";
+  put(0,0,{t:'s',v:'Gráficas de comparación'});put(1,0,{t:'s',v:`Exportado ${ft(Date.now())}. Las tablas se calculan con fórmulas sobre las otras pestañas.`});
+  const block=(row,title,head,rowsArr,chart)=>{put(row,0,{t:'s',v:title});head.forEach((h,i)=>put(row+1,i,{t:'s',v:h}));
+    rowsArr.forEach((r,j)=>r.forEach((c,i)=>put(row+2+j,i,c)));C.push({...chart,row,n:rowsArr.length,cols:head.length});};
+  const prods=[...new Set(S.lots.map(l=>l.name))];
+  block(3,'Kg por producto',['Producto','Recibido','Vendido','Merma','Saldo'],prods.map((p,j)=>{const r=6+j,L=S.lots.filter(l=>l.name===p);
+    return[{t:'s',v:p},{t:'n',f:`SUMIFS(Lotes!$H:$H,Lotes!$B:$B,$A${r})`,v:r1(L.reduce((a,l)=>a+l.kg0,0))},{t:'n',f:`SUMIFS(Lotes!$I:$I,Lotes!$B:$B,$A${r})`,v:r1(L.reduce((a,l)=>a+sold(l),0))},
+      {t:'n',f:`SUMIFS(Lotes!$J:$J,Lotes!$B:$B,$A${r})`,v:r1(L.reduce((a,l)=>a+mer(l),0))},{t:'n',f:`SUMIFS(Lotes!$K:$K,Lotes!$B:$B,$A${r})`,v:r1(L.reduce((a,l)=>a+stock(l),0))}];}),{title:'Kg por producto: recibido, vendido, merma y saldo',dir:'col'});
+  block(23,'Merma por motivo',['Motivo','Kg de merma'],MOT.map((m,j)=>{const r=26+j;return[{t:'s',v:m},{t:'n',f:`SUMIFS(${MM}!$L:$L,${MM}!$M:$M,$A${r})`,v:r1(R.filter(x=>x.e.mot===m).reduce((a,x)=>a+(+x.e.merma||0),0))}];}),{title:'Merma por motivo (kg)',dir:'bar'});
+  const Ms=R.filter(x=>x.e.n);
+  block(43,'Defectos encontrados',['Defecto','Turiones'],DEF.map(([k,n],j)=>[{t:'s',v:n},{t:'n',f:`Defectos!B${2+j}`,v:Ms.reduce((a,x)=>a+(+(x.e.d||{})[k]||0),0)}]),{title:'Defectos encontrados en las muestras (turiones)',dir:'bar'});
+  const lug=[...new Set(Ms.map(x=>x.e.lugar||x.l.lugar||'').filter(Boolean))];
+  block(63,'% con defecto por lugar',['Lugar','% con defecto'],lug.map((g,j)=>{const r=66+j,X=Ms.filter(x=>(x.e.lugar||x.l.lugar)===g),n=X.reduce((a,x)=>a+(+x.e.n||0),0),k=X.reduce((a,x)=>a+Object.values(x.e.d||{}).reduce((p,q)=>p+q,0),0);
+    return[{t:'s',v:g},{t:'n',f:`IF(SUMIFS(${MM}!$F:$F,${MM}!$D:$D,$A${r})=0,0,SUMIFS(${MM}!$G:$G,${MM}!$D:$D,$A${r})/SUMIFS(${MM}!$F:$F,${MM}!$D:$D,$A${r})*100)`,v:n?r1(k/n*100):0}];}),{title:'% de turiones con defecto por lugar',dir:'bar'});
+  const AA=A.slice(0,30);
+  block(83,'Vida restante por lote',['Lote','Días'],AA.map((x,j)=>[{t:'s',f:`'Orden de salida'!B${2+j}`,v:x.l.code},{t:'n',f:`'Orden de salida'!H${2+j}`,v:r1(Math.max(0,x.d))}]),{title:'Vida restante por lote (días): primero sale el de menos',dir:'bar'});
+  const ws={};let maxr=0;G.forEach((row,r)=>row&&row.forEach((c,ci)=>{if(c){ws[X.encode_cell({r,c:ci})]=c;maxr=Math.max(maxr,r);}}));
+  ws['!ref']=X.encode_range({s:{r:0,c:0},e:{r:Math.max(maxr,100),c:15}});ws['!cols']=[{wch:30},{wch:12},{wch:12},{wch:12},{wch:12}];
+  wb.SheetNames.splice(1,0,'Gráficas');wb.Sheets['Gráficas']=ws;wb.__charts=C;return wb;}
+function book(){return XLSX.write(bookWB(),{bookType:'xlsx',type:'array'});}
+const xe=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function chartXml(ch,i){const sh="'Gráficas'",COL=['3D6B22','D9481A','8FB86B','6B7B70'],c0=ch.row+2,c1=ch.row+1+Math.max(1,ch.n),L=n=>String.fromCharCode(65+n);
+  const cats=ch.data.map(r=>r[0]),ser=[];for(let k=1;k<ch.cols;k++)ser.push(k);const bar=ch.dir==='bar';
+  const sx=ser.map((k,j)=>`<c:ser><c:idx val="${j}"/><c:order val="${j}"/><c:tx><c:strRef><c:f>${sh}!$${L(k)}$${ch.row+2}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xe(ch.head[k])}</c:v></c:pt></c:strCache></c:strRef></c:tx>
+    <c:spPr><a:solidFill><a:srgbClr val="${COL[j%COL.length]}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>
+    ${ser.length===1?'<c:dLbls><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"/></a:pPr><a:endParaRPr lang="es-PE"/></a:p></c:txPr><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>':''}
+    <c:cat><c:strRef><c:f>${sh}!$A$${c0+1}:$A$${c1+1}</c:f><c:strCache><c:ptCount val="${cats.length}"/>${cats.map((v,n)=>`<c:pt idx="${n}"><c:v>${xe(v)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef></c:cat>
+    <c:val><c:numRef><c:f>${sh}!$${L(k)}$${c0+1}:$${L(k)}$${c1+1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${cats.length}"/>${ch.data.map((r,n)=>`<c:pt idx="${n}"><c:v>${+r[k]||0}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val></c:ser>`).join('');
+  return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/>
+<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1300" b="1"/></a:pPr><a:r><a:rPr lang="es-PE" sz="1300" b="1"/><a:t>${xe(ch.title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>
+<c:plotArea><c:layout/><c:barChart><c:barDir val="${bar?'bar':'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${sx}<c:gapWidth val="70"/><c:axId val="${i*10+1}"/><c:axId val="${i*10+2}"/></c:barChart>
+<c:catAx><c:axId val="${i*10+1}"/><c:scaling><c:orientation val="${bar?'maxMin':'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${bar?'l':'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${i*10+2}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>
+<c:valAx><c:axId val="${i*10+2}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${bar?'b':'l'}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="DDDDDD"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${i*10+1}"/><c:crosses val="${bar?'max':'autoZero'}"/><c:crossBetween val="between"/></c:valAx></c:plotArea>
+${ser.length>1?'<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>':''}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`;}
+async function bookFull(){const wb=bookWB(),buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});if(!window.JSZip)return buf;
+  try{const z=await JSZip.loadAsync(buf),C=wb.__charts,idx=wb.SheetNames.indexOf('Gráficas')+1,sp=`xl/worksheets/sheet${idx}.xml`;
+    C.forEach(ch=>{ch.head=[];ch.data=[];const ws=wb.Sheets['Gráficas'];for(let c=0;c<ch.cols;c++)ch.head.push((ws[XLSX.utils.encode_cell({r:ch.row+1,c})]||{}).v);
+      for(let r=0;r<ch.n;r++){const row=[];for(let c=0;c<ch.cols;c++)row.push((ws[XLSX.utils.encode_cell({r:ch.row+2+r,c})]||{}).v);ch.data.push(row);}});
+    const anchors=C.map((ch,i)=>`<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${ch.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>15</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${ch.row+18}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${i+2}" name="Gráfico ${i+1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId${i+1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`).join('');
+    z.file('xl/drawings/drawing1.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${anchors}</xdr:wsDr>`);
+    z.file('xl/drawings/_rels/drawing1.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${C.map((c,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${i+1}.xml"/>`).join('')}</Relationships>`);
+    C.forEach((ch,i)=>z.file(`xl/charts/chart${i+1}.xml`,chartXml(ch,i+1)));
+    z.file(`xl/worksheets/_rels/sheet${idx}.xml.rels`,`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdDr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>`);
+    let sx=await z.file(sp).async('string');if(!/xmlns:r=/.test(sx))sx=sx.replace('<worksheet ','<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ');
+    sx=sx.replace('</worksheet>','<drawing r:id="rIdDr1"/></worksheet>');z.file(sp,sx);
+    let ct=await z.file('[Content_Types].xml').async('string');
+    ct=ct.replace('</Types>',`<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>${C.map((c,i)=>`<Override PartName="/xl/charts/chart${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('')}</Types>`);z.file('[Content_Types].xml',ct);
+    let wx=await z.file('xl/workbook.xml').async('string');if(/<calcPr[^>]*\/>/.test(wx))wx=wx.replace(/<calcPr([^>]*)\/>/,(m,a)=>`<calcPr${a.replace(/\sfullCalcOnLoad="[^"]*"/,'')} fullCalcOnLoad="1"/>`);else wx=wx.replace('</workbook>','<calcPr fullCalcOnLoad="1"/></workbook>');z.file('xl/workbook.xml',wx);
+    return await z.generateAsync({type:'arraybuffer',compression:'DEFLATE'});}catch(e){console.warn(e);return buf;}}
 let DL=null;const bX=$('bXls');bX.disabled=true;
 (window.claude&&claude.use?claude.use('downloads'):Promise.resolve(LOCALDL)).then(d=>{DL=d;bX.disabled=false;if(!(DL&&window.XLSX))bX.textContent='Copiar para Excel';}).catch(()=>{bX.disabled=false;});
 const tsv=()=>[['Fecha y hora','Código','Producto','Lugar','Acción','Turiones','% con defecto','Calidad','Defectos','Kg vendidos','Merma kg','Saldo kg','Responsable'].join('\t'),...rows().reverse().map(r=>[ft(r.e.t),r.l.code,r.l.name,r.e.lugar||r.l.lugar||'',AN[r.e.a]||r.e.a,r.e.n||'',r.e.n?n1(r.e.dp):'',r.e.q||'',defTxt(r.e.d),r.e.a==='ven'?n1(r.e.kg):'',+r.e.merma?n1(r.e.merma):'',n1(r.a),r.e.who].map(v=>String(v).replace(/[\t\n]/g,' ')).join('\t'))].join('\n');
 async function copyTsv(el){try{await navigator.clipboard.writeText(tsv());el.textContent='Copiado. Pégalo en Excel con Ctrl+V.';}catch(e){el.textContent='No se pudo copiar aquí. Usa Exportar a Excel.';}}
 bX.addEventListener('click',async()=>{if(!(DL&&window.XLSX))return copyTsv($('xm'));const f=`muestreo-esparrago-${new Date().toISOString().slice(0,10)}.xlsx`;
-  try{await DL.save({filename:f,data:book()});$('xm').textContent=`Descargado: ${f}`;}catch(e){$('xm').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar aquí. Usa «Copiar movimientos».';}});
+  try{await DL.save({filename:f,data:await bookFull()});$('xm').textContent=`Descargado: ${f}`;}catch(e){$('xm').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar aquí. Usa «Copiar movimientos».';}});
 $('bTsv').addEventListener('click',()=>copyTsv($('xm')));
 
 /* ajustes: productos, etiquetas, supuestos */
@@ -596,7 +647,7 @@ function drawDrv(){const c=$('drv');if(!MCP||!DB){c.classList.add('hide');return
 const b64=buf=>{const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s);};
 async function driveSave(auto){if(!MCP||drvBusy||!window.XLSX)return;drvBusy=true;$('bDrv').disabled=true;$('drvm').textContent='Guardando en Drive…';
   try{const d=new Date(),title=`Muestreo espárrago ${d.toLocaleDateString('es-PE')} ${d.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'})}`;
-    const inp={title,base64Content:b64(book()),contentMimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};if(OWNER&&DRV.folderId)inp.parentId=DRV.folderId;
+    const inp={title,base64Content:b64(await bookFull()),contentMimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};if(OWNER&&DRV.folderId)inp.parentId=DRV.folderId;
     const r=await MCP.callTool('Google Drive','create_file',inp);let p=r&&r.payload;if(typeof p==='string'){try{p=JSON.parse(p);}catch(e){}}
     DRV={...DRV,last:Date.now(),lastUrl:p&&typeof p.viewUrl==='string'&&/^https:\/\//.test(p.viewUrl)?p.viewUrl:'',lastN:rows().length};
     if(OWNER)qrun('config/drive',()=>DB.doc('config/drive').set({...DRV}));drvBusy=false;$('bDrv').disabled=false;drawDrv();if(!auto)$('drvm').prepend('Copia guardada. ');}
