@@ -233,7 +233,7 @@ const CFG0={tmax:4,trec:8,tcam:2,texh:6,tol:.5,base:12,min:3,n0:20,qReg:10,qMala
 
 function seed(){const now=Date.now(),P=PROD(),L=[];
   const smp=(n,d)=>{const s=Object.values(d).reduce((a,b)=>a+b,0),dp=r1(s/n*100);return{n,d,dp,q:dp>=25?'Mala':dp>=10?'Regular':'Buena'};};
-  const mk=(code,pid,prov,lugar,hDays,kg0,ev)=>{const p=P.find(x=>x.id===pid),e=ev.map(x=>({a:x[0],t:now-x[1]*H,kg:x[2]||0,merma:x[3]||0,mot:x[3]?MOT[x[4]]:'',temp:x[5]??null,who:x[6]||'Inspector',fefo:!!x[7],lugar,notas:'',...(x[8]?smp(x[8][0],x[8][1]):{})}));
+  const mk=(code,pid,prov,lugar,hDays,kg0,ev)=>{const p=P.find(x=>x.id===pid),e=ev.map(x=>({a:x[0],t:now-x[1]*H,kg:x[2]||0,merma:x[3]||0,mot:x[3]?MOT[x[4]]:'',temp:null,who:x[6]||'Inspector',fefo:!!x[7],lugar,notas:'',...(x[8]?smp(x[8][0],x[8][1]):{})}));
     L.push({code,pid,name:p.name,cal:p.cal,price:p.price,life:p.life,lifeH:p.lifeH,prov,lugar,q:e[0].q||'Buena',harvest:hDays==null?null:e[0].t-hDays*D,kg0,jabas:Math.round(kg0/12),events:e});};
   mk('012611220001','01','Agrícola Sol','Mercado Mayorista N°2',null,240,[['rec',200,0,0,0,9,0,0,[20,{esp:1}]],['cam',198,0,0,0,2],['exh',120,0,0,0,6],['ven',110,100],['ven',90,80,0,0,null,'Caja 1',true],['ven',70,52,8,0]]);
   mk('022611240003','02','Agrícola Sol','Mercado Mayorista N°2',null,360,[['rec',150,0,0,0,9,0,0,[20,{esp:2,des:1}]],['cam',148,0,6,6,2],['mue',60,0,0,0,3,0,0,[20,{des:3,esp:1}]],['exh',30,0,0,0,7],['ven',20,120,0,0,null,'Caja 2'],['mer',8,0,8,0]]);
