@@ -150,7 +150,7 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
     <div class="card"><h2>Merma por motivo</h2><div class="bars" id="barsM"></div></div>
   </div>
   <div class="head" style="margin-top:24px"><h2>Registro de muestras y movimientos</h2><span class="small mut" id="logn"></span></div>
-  <div class="scroll"><table class="stack" id="lg"><thead><tr><th>Fecha y hora</th><th>Código</th><th>Producto</th><th>Acción</th><th class="num">°C</th><th class="num">% defectos</th><th>Calidad</th><th class="num">Kg vendidos</th><th class="num">Merma kg</th><th>Responsable</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table class="stack" id="lg"><thead><tr><th>Fecha y hora</th><th>Código</th><th>Producto</th><th>Acción</th><th class="num">% defectos</th><th>Calidad</th><th class="num">Kg vendidos</th><th class="num">Merma kg</th><th>Responsable</th></tr></thead><tbody></tbody></table></div>
 </section>
 
 <section class="view" id="v-ajustes">
@@ -369,8 +369,7 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
   else if(W.step===3){const A=W.isNew?'rec':W.act,s=l?stock(l):+W.kg||0;
     const kgF=A==='ven'?['Kg vendidos',`Saldo: ${n1(s)} kg. Vacío = todo el saldo.`]:A==='mer'?['Kg de merma',`Saldo: ${n1(s)} kg`]:(A==='cam'||A==='exh')?['Peso actual del lote (opcional)','Si lo pesas, la diferencia con el saldo se registra como merma.']:null;
     h=`<section>${prog(3,'Muestra')}<h2 class="stitle">${A==='rec'?'Muestra de recepción':A==='mue'?'Control de calidad':AN[A]}</h2><p class="ssub mono">${esc(W.auto?'Lote nuevo':W.code)}</p>
-    <p class="small mut" id="geo" style="margin:-8px 0 14px"></p>
-    <label for="wt">Temperatura del producto (°C)</label><div class="stepper"><button type="button" data-step="temp" data-d="-0.5" aria-label="Bajar temperatura">−</button><input id="wt" data-f="temp" type="number" step="0.1" inputmode="decimal" value="${esc(W.temp)}" placeholder="—"><button type="button" data-step="temp" data-d="0.5" aria-label="Subir temperatura">+</button></div>
+    <p class="small mut" id="geo" style="margin:-8px 0 0"></p>
     ${kgF?`<div class="sec"><label for="wkg">${kgF[0]}</label><input id="wkg" data-f="kg" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(W.kg)}"><p class="small mut" style="margin:4px 0 0">${kgF[1]}</p>
       ${A==='mer'?`<label for="wmo" style="margin-top:12px">Motivo</label><select id="wmo" data-f="mot">${MOT.map(m=>`<option ${m===W.mot?'selected':''}>${m}</option>`).join('')}</select>`:''}</div>`:''}
     <div class="sec"><label class="switch" for="wsm"><span>Tomar muestra de calidad</span><input id="wsm" type="checkbox" ${W.smp?'checked':''}></label>
@@ -383,7 +382,7 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
     <p class="msg err">${esc(W.err)}</p><div class="navrow"><button class="big ghost" type="button" data-w="back">Atrás</button><button class="big sup" type="button" data-w="smpok">Revisar</button></div></section>`;}
   else if(W.step===4){const A=W.isNew?'rec':W.act,st=smpStats(),p=S.products.find(x=>x.id===W.pid)||{};
     const rows=[['Lote',W.auto?'Código nuevo al guardar':W.code],['Acción',AN[A]],...(W.isNew?[['Producto',p.name||'—'],['Lugar',W.lugar||'—'],['Proveedor',W.prov||'—'],['Kg recibidos',n1(+W.kg||0)+' kg']]:[]),
-      ['Temperatura',W.temp===''?'—':n1(W.temp)+' °C'],...(A==='ven'?[['Kg vendidos',W.kg===''?'Todo el saldo':n1(W.kg)+' kg']]:[]),...(A==='mer'?[['Merma',n1(+W.kg||0)+' kg · '+W.mot]]:[]),...((A==='cam'||A==='exh')&&W.kg!==''?[['Peso medido',n1(W.kg)+' kg']]:[]),
+...(A==='ven'?[['Kg vendidos',W.kg===''?'Todo el saldo':n1(W.kg)+' kg']]:[]),...(A==='mer'?[['Merma',n1(+W.kg||0)+' kg · '+W.mot]]:[]),...((A==='cam'||A==='exh')&&W.kg!==''?[['Peso medido',n1(W.kg)+' kg']]:[]),
       ['Ubicación GPS',W.geo?`${W.geo.lat.toFixed(5)}, ${W.geo.lng.toFixed(5)}`:'Sin GPS'],
       ...(W.smp?[['Muestra',`${st.s} de ${st.n} turiones con defecto (${n1(st.dp)}%)`],['Calidad',st.q+(W.qo?' (manual)':'')]]:[['Muestra','No se tomó']]),['Responsable',W.who||'—']];
     h=`<section>${prog(4,'Guardar')}<h2 class="stitle">Revisa y guarda</h2><ul class="sumlist">${rows.map(r=>`<li><span>${r[0]}</span><b>${esc(r[1])}</b></li>`).join('')}</ul>
@@ -515,7 +514,7 @@ function render(){const c=S.cfg,L=S.lots,R=rows(),A=active();
   const tot=M.reduce((a,r)=>a+(+r.e.n||0),0);
   bar('barsD',DEF.map(([k,n])=>{const s=M.reduce((a,r)=>a+(+(r.e.d||{})[k]||0),0);return{s:n,k:s,v:`${s} · ${tot?n1(s/tot*100):0}%`};}).filter(b=>b.k>0).sort((a,b)=>b.k-a.k),'Sin defectos registrados todavía.');
   bar('barsM',MOT.map(s=>{const x=R.filter(r=>r.e.mot===s),k=x.reduce((a,r)=>a+(+r.e.merma||0),0);return{s,k,v:`${n1(k)} kg · ${sol(x.reduce((a,r)=>a+(+r.e.merma||0)*r.l.price,0))}`};}).filter(b=>b.k>0).sort((a,b)=>b.k-a.k),'Sin merma registrada.');
-  $('lg').tBodies[0].innerHTML=R.slice(0,15).map(r=>`<tr><td style="white-space:nowrap">${esc(fs(r.e.t))}</td><td><button type="button" class="lnk" data-c="${esc(r.l.code)}">${esc(r.l.code)}</button></td><td>${esc(r.l.name)}</td><td>${AN[r.e.a]||esc(r.e.a)}</td><td class="num">${r.e.temp==null?'':esc(n1(r.e.temp))}</td><td class="num">${r.e.n?n1(r.e.dp)+'%':''}</td><td>${r.e.q?`<span class="pill ${QK[r.e.q]||'mut'}">${esc(r.e.q)}</span>`:''}</td><td class="num">${r.e.a==='ven'?n1(r.e.kg):''}</td><td class="num">${+r.e.merma?n1(r.e.merma):''}</td><td>${esc(r.e.who)}</td></tr>`).join('')||'<tr><td colspan="10" class="mut">Sin registros todavía.</td></tr>';
+  $('lg').tBodies[0].innerHTML=R.slice(0,15).map(r=>`<tr><td style="white-space:nowrap">${esc(fs(r.e.t))}</td><td><button type="button" class="lnk" data-c="${esc(r.l.code)}">${esc(r.l.code)}</button></td><td>${esc(r.l.name)}</td><td>${AN[r.e.a]||esc(r.e.a)}</td><td class="num">${r.e.n?n1(r.e.dp)+'%':''}</td><td>${r.e.q?`<span class="pill ${QK[r.e.q]||'mut'}">${esc(r.e.q)}</span>`:''}</td><td class="num">${r.e.a==='ven'?n1(r.e.kg):''}</td><td class="num">${+r.e.merma?n1(r.e.merma):''}</td><td>${esc(r.e.who)}</td></tr>`).join('')||'<tr><td colspan="9" class="mut">Sin registros todavía.</td></tr>';
   $('logn').textContent=`Últimos ${Math.min(15,R.length)} de ${R.length}. El Excel trae todos.`;
   $('sum').textContent=hoy.length?`${hoy.length} lote(s) para vender hoy`:`${A.length} lotes en seguimiento`;
   const q=$('q').value.trim().toLowerCase();
@@ -531,8 +530,8 @@ const LOCALDL={save:async({filename,data})=>{const ext=filename.split('.').pop()
 function book(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active();
   const add=(n,aoa,w)=>{const ws=X.aoa_to_sheet(aoa);ws['!cols']=w.map(x=>({wch:x}));X.book_append_sheet(wb,ws,n);};
   add('Orden de salida',[['Orden','Código','Producto','Lugar','Ubicación','Saldo kg','Calidad actual','Vida restante (días)','Estado','Qué hacer'],...A.map((x,i)=>[i+1,x.l.code,x.l.name,x.l.lugar||'',AN[loc(x.l)],stock(x.l),qNow(x.l),r1(Math.max(0,x.d)),stOf(x.d)[0],todo(x.l,x.d)])],[7,15,26,24,15,9,12,12,15,55]);
-  add('Muestras y movimientos',[['Fecha y hora','Código','Producto','Lugar','Acción','Temperatura °C','Turiones evaluados','Con defecto','% con defecto','Calidad','Detalle de defectos','Kg vendidos','Merma kg','Motivo merma','Saldo kg','Responsable','Notas','Fuera de orden','Latitud','Longitud'],
-    ...R.map(r=>{const e=r.e,s=Object.values(e.d||{}).reduce((a,b)=>a+b,0);return[ft(e.t),r.l.code,r.l.name,e.lugar||r.l.lugar||'',AN[e.a]||e.a,e.temp==null?'':e.temp,e.n||'',e.n?s:'',e.n?e.dp:'',e.q||'',defTxt(e.d),e.a==='ven'?+e.kg:'',+e.merma||'',e.mot||'',r.a,e.who,e.notas||'',e.fefo?'Sí':'',e.lat??'',e.lng??''];})],[18,15,26,24,18,12,10,10,10,10,40,10,10,20,10,14,24,12,11,11]);
+  add('Muestras y movimientos',[['Fecha y hora','Código','Producto','Lugar','Acción','Turiones evaluados','Con defecto','% con defecto','Calidad','Detalle de defectos','Kg vendidos','Merma kg','Motivo merma','Saldo kg','Responsable','Notas','Fuera de orden','Latitud','Longitud'],
+    ...R.map(r=>{const e=r.e,s=Object.values(e.d||{}).reduce((a,b)=>a+b,0);return[ft(e.t),r.l.code,r.l.name,e.lugar||r.l.lugar||'',AN[e.a]||e.a,e.n||'',e.n?s:'',e.n?e.dp:'',e.q||'',defTxt(e.d),e.a==='ven'?+e.kg:'',+e.merma||'',e.mot||'',r.a,e.who,e.notas||'',e.fefo?'Sí':'',e.lat??'',e.lng??''];})],[18,15,26,24,18,10,10,10,10,40,10,10,20,10,14,24,12,11,11]);
   add('Lotes',[['Código','Producto','Proveedor','Lugar','Recibido','Calidad al recibir','Calidad actual','Kg recibidos','Kg vendidos','Merma kg','Saldo kg','Vida restante (días)','Estado'],
     ...S.lots.map(l=>{const s=stock(l),d=rem(l);return[l.code,l.name,l.prov,l.lugar||'',ft(recT(l)),l.q,qNow(l),l.kg0,r1(sold(l)),r1(mer(l)),s,s>0?r1(Math.max(0,d)):'',s>0?stOf(d)[0]:'Agotado'];})],[15,26,18,24,18,12,12,11,11,10,9,12,15]);
   const M=R.filter(r=>r.e.n),tot=M.reduce((a,r)=>a+(+r.e.n||0),0);
@@ -541,7 +540,7 @@ function book(){const X=XLSX.utils,wb=X.book_new(),R=rows().reverse(),A=active()
   return XLSX.write(wb,{bookType:'xlsx',type:'array'});}
 let DL=null;const bX=$('bXls');bX.disabled=true;
 (window.claude&&claude.use?claude.use('downloads'):Promise.resolve(LOCALDL)).then(d=>{DL=d;bX.disabled=false;if(!(DL&&window.XLSX))bX.textContent='Copiar para Excel';}).catch(()=>{bX.disabled=false;});
-const tsv=()=>[['Fecha y hora','Código','Producto','Lugar','Acción','Temperatura °C','Turiones','% con defecto','Calidad','Defectos','Kg vendidos','Merma kg','Saldo kg','Responsable'].join('\t'),...rows().reverse().map(r=>[ft(r.e.t),r.l.code,r.l.name,r.e.lugar||r.l.lugar||'',AN[r.e.a]||r.e.a,r.e.temp==null?'':n1(r.e.temp),r.e.n||'',r.e.n?n1(r.e.dp):'',r.e.q||'',defTxt(r.e.d),r.e.a==='ven'?n1(r.e.kg):'',+r.e.merma?n1(r.e.merma):'',n1(r.a),r.e.who].map(v=>String(v).replace(/[\t\n]/g,' ')).join('\t'))].join('\n');
+const tsv=()=>[['Fecha y hora','Código','Producto','Lugar','Acción','Turiones','% con defecto','Calidad','Defectos','Kg vendidos','Merma kg','Saldo kg','Responsable'].join('\t'),...rows().reverse().map(r=>[ft(r.e.t),r.l.code,r.l.name,r.e.lugar||r.l.lugar||'',AN[r.e.a]||r.e.a,r.e.n||'',r.e.n?n1(r.e.dp):'',r.e.q||'',defTxt(r.e.d),r.e.a==='ven'?n1(r.e.kg):'',+r.e.merma?n1(r.e.merma):'',n1(r.a),r.e.who].map(v=>String(v).replace(/[\t\n]/g,' ')).join('\t'))].join('\n');
 async function copyTsv(el){try{await navigator.clipboard.writeText(tsv());el.textContent='Copiado. Pégalo en Excel con Ctrl+V.';}catch(e){el.textContent='No se pudo copiar aquí. Usa Exportar a Excel.';}}
 bX.addEventListener('click',async()=>{if(!(DL&&window.XLSX))return copyTsv($('xm'));const f=`muestreo-esparrago-${new Date().toISOString().slice(0,10)}.xlsx`;
   try{await DL.save({filename:f,data:book()});$('xm').textContent=`Descargado: ${f}`;}catch(e){$('xm').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar aquí. Usa «Copiar movimientos».';}});
