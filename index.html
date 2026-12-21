@@ -213,7 +213,7 @@ const ACT=[['rec','Recepción'],['mue','Control de calidad'],['cam','Cámara de 
 const MOT=['Deshidratación','Pudrición / hongos','Espigado (punta abierta)','Amarillamiento','Quebrado / daño mecánico','Ruptura de frío','Diferencia de pesaje','Otro'];
 const DEF=[['esp','Espigado (punta abierta)'],['tor','Torcido / curvo'],['cal','Fuera de calibre'],['que','Quebrado / daño'],['des','Deshidratado / arrugado'],['ama','Amarillamiento'],['pud','Pudrición / hongos']],DN=Object.fromEntries(DEF);
 const QF={Buena:1,Regular:.7,Mala:.4},QK={Buena:'ok',Regular:'warn',Mala:'err'};
-const H=36e5,D=24*H,KEY='traza-esp-v2';
+const H=36e5,D=24*H,KEY='traza-esp-v3';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const r1=x=>Math.round(x*10)/10,n1=x=>(+x).toLocaleString('es-PE',{maximumFractionDigits:1});
@@ -239,9 +239,10 @@ function seed(){const now=Date.now(),P=PROD(),L=[];
   return {lots:L,products:P,labels:{},batch:[],seq:0,cfg:{...CFG0},sel:'022611240003',hist:[],last:{}};}
 
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!Array.isArray(S.lots))S=seed();
+const empty=()=>({lots:[],products:PROD(),labels:{},batch:[],seq:0,cfg:{...CFG0},sel:null,hist:[],last:{}});
+if(!S||!Array.isArray(S.lots))S=empty();
 S.hist=S.hist||[];S.products=Array.isArray(S.products)?S.products:PROD();S.labels=S.labels||{};S.batch=S.batch||[];S.seq=S.seq||0;S.cfg={...CFG0,...(S.cfg||{})};S.last=S.last||{};
-let DB=null,RO=false,SH=null,SHQ=[],SHB=false,shRev=-1,shTimer=0;const LKEY=KEY+'-vista',SHKEY='traza-esp-sheets',QKEY='traza-esp-cola';
+let DB=null,RO=false,SH=null,SHQ=[],SHB=false,shRev=-1,shTimer=0;const LKEY=KEY+'-vista',SHKEY='traza-esp-sheets',QKEY='traza-esp-cola-v3';
 const SHEETS_URL_DEFAULT='';
 const save=()=>{try{const v=DB||SH;localStorage.setItem(v?LKEY:KEY,JSON.stringify(v?{batch:S.batch,sel:S.sel,seq:S.seq,last:S.last}:S))}catch(e){}};
 const find=c=>S.lots.find(l=>l.code===c);
@@ -603,6 +604,7 @@ function showView(){const v=VIEWS.includes(location.hash.slice(1))?location.hash
 addEventListener('hashchange',showView);
 
 /* inicio */
+try{['traza-esp-v1','traza-esp-v2','traza-esp-v2-vista','traza-esp-cola','traza-v1'].forEach(k=>localStorage.removeItem(k));}catch(e){}
 try{SHQ=JSON.parse(localStorage.getItem(QKEY))||[];}catch(e){SHQ=[];}
 drawProducts();fillCfg();render();showView();setSt('local');
 addEventListener('online',()=>{if(SH)shFlush();});
