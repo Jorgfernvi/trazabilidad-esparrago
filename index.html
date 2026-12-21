@@ -139,6 +139,11 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
 <section class="view" id="v-reportes">
   <div class="head"><h2 id="sum">Resumen</h2><div class="btns" style="margin:0"><button class="btn sup" id="bXls" type="button">Exportar a Excel</button><button class="btn" id="bTsv" type="button">Copiar movimientos</button></div></div>
   <p class="small mut" id="xm" style="margin:-4px 0 12px"></p>
+  <div class="card hide" id="drv" style="margin-bottom:22px"><h2>Copia en Google Drive</h2>
+    <p class="small mut" style="margin:-4px 0 10px">Guarda todas las muestras y movimientos como hoja de cálculo en tu carpeta «Muestreo espárrago — copias».</p>
+    <button class="btn sup" id="bDrv" type="button">Guardar copia en Drive ahora</button>
+    <label class="switch" for="drvAuto" style="margin-top:12px"><span>Copia automática una vez al día, si hay registros nuevos</span><input id="drvAuto" type="checkbox"></label>
+    <p class="small mut" id="drvm" style="margin:10px 0 0"></p></div>
   <div class="kpis" id="kpis"></div>
   <div class="grid2">
     <div class="card"><h2>Defectos encontrados en las muestras</h2><div class="bars" id="barsD"></div></div>
@@ -574,6 +579,24 @@ const CF=[['cn','n0'],['cqr','qReg'],['cqm','qMala'],['ctm','tmax'],['ctr','trec
 function fillCfg(){CF.forEach(([id,k])=>{if(document.activeElement!==$(id))$(id).value=S.cfg[k];});}
 CF.forEach(([id,k])=>$(id).addEventListener('input',()=>{if($(id).value!==''&&!RO){S.cfg[k]=+$(id).value;save();putCfg();render();}}));
 
+/* copia en Google Drive (link de Claude, con el conector de Drive del usuario) */
+const FOLDER0='1w4iKPYhzOdH5-rPzvP-TRl77m8cBWN0N';let MCP=null,OWNER=false,DRV={folderId:FOLDER0,auto:true,last:0,lastUrl:'',lastN:0},drvBusy=false,drvTried=false;
+function drawDrv(){const c=$('drv');if(!MCP||!DB){c.classList.add('hide');return;}c.classList.remove('hide');$('drvAuto').checked=!!DRV.auto;
+  if(drvBusy)return;const m=$('drvm');m.textContent=DRV.last?`Última copia: ${ft(DRV.last)} · `:'Todavía no hay copias.';
+  if(DRV.last&&/^https:\/\//.test(DRV.lastUrl||'')){const a=document.createElement('a');a.href=DRV.lastUrl;a.textContent='Abrir';a.target='_blank';a.rel='noopener';m.append(a);}}
+const b64=buf=>{const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s);};
+async function driveSave(auto){if(!MCP||drvBusy||!window.XLSX)return;drvBusy=true;$('bDrv').disabled=true;$('drvm').textContent='Guardando en Drive…';
+  try{const d=new Date(),title=`Muestreo espárrago ${d.toLocaleDateString('es-PE')} ${d.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'})}`;
+    const inp={title,base64Content:b64(book()),contentMimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};if(OWNER&&DRV.folderId)inp.parentId=DRV.folderId;
+    const r=await MCP.callTool('Google Drive','create_file',inp);let p=r&&r.payload;if(typeof p==='string'){try{p=JSON.parse(p);}catch(e){}}
+    DRV={...DRV,last:Date.now(),lastUrl:p&&typeof p.viewUrl==='string'&&/^https:\/\//.test(p.viewUrl)?p.viewUrl:'',lastN:rows().length};
+    if(OWNER)qrun('config/drive',()=>DB.doc('config/drive').set({...DRV}));drvBusy=false;$('bDrv').disabled=false;drawDrv();if(!auto)$('drvm').prepend('Copia guardada. ');}
+  catch(e){drvBusy=false;$('bDrv').disabled=false;const c=e&&e.code;
+    $('drvm').textContent=c==='needs_reauth'?'Vuelve a conectar Google Drive en Claude y prueba de nuevo.':c==='server_not_connected'?'Google Drive no está conectado a tu cuenta de Claude.':'No se pudo guardar en Drive'+(e&&e.message?': '+String(e.message).slice(0,160):'')+'.';}}
+function maybeAuto(){if(drvTried||!MCP||!OWNER||!DRV.auto||!DRV.last)return;const n=rows().length;if(n&&n!==DRV.lastN&&Date.now()-DRV.last>20*H){drvTried=true;driveSave(true);}}
+$('bDrv').addEventListener('click',()=>driveSave(false));
+$('drvAuto').addEventListener('change',e=>{DRV.auto=e.target.checked;if(DB&&OWNER)qrun('config/drive',()=>DB.doc('config/drive').set({...DRV}));});
+
 /* conexión Sheets, demo y respaldo */
 $('bShOn').addEventListener('click',()=>shConnect($('shu').value,$('shk').value));
 $('bShOff').addEventListener('click',()=>{SH=null;clearInterval(shTimer);try{localStorage.removeItem(SHKEY);}catch(e){}try{const L=JSON.parse(localStorage.getItem(KEY));if(L&&Array.isArray(L.lots))S={...S,...L};}catch(e){}setSt('local');render();$('shm').textContent='Desconectado. Se usan los datos de este equipo.';});
@@ -622,8 +645,10 @@ else $('shpanel').style.display='none';
   let got=false;const tm=setTimeout(()=>{if(!got)setSt('stale');},10000);
   const ok=snap=>{if(!snap.metadata.fromCache&&!got){got=true;clearTimeout(tm);setSt(RO?'ro':'live');}};
   const er=()=>{clearTimeout(tm);setSt('stale');};
-  try{const u=await claude.use('user');if(u){const w=await u.can('data.write');if(w===false)RO=true;}}catch(e){}
-  DB.collection('lots').onSnapshot(s=>{S.lots=s.docs.map(d=>structuredClone(d.data())).filter(l=>l&&l.code&&Array.isArray(l.events)&&l.events.length).sort((a,b)=>recT(b)-recT(a));ok(s);render();},er);
+  try{const u=await claude.use('user');if(u){const w=await u.can('data.write');if(w===false)RO=true;OWNER=!!(await u.isOwner());}}catch(e){}
+  try{MCP=await claude.use('mcp');}catch(e){MCP=null;}drawDrv();
+  DB.doc('config/drive').onSnapshot(s=>{if(s.exists)DRV={...DRV,...structuredClone(s.data())};drawDrv();maybeAuto();},()=>{});
+  DB.collection('lots').onSnapshot(s=>{S.lots=s.docs.map(d=>structuredClone(d.data())).filter(l=>l&&l.code&&Array.isArray(l.events)&&l.events.length).sort((a,b)=>recT(b)-recT(a));ok(s);render();maybeAuto();},er);
   DB.doc('config/products').onSnapshot(s=>{const d=s.exists&&s.data();if(d&&Array.isArray(d.list)&&d.list.length){S.products=structuredClone(d.list);drawProducts();render();}},er);
   DB.doc('config/settings').onSnapshot(s=>{if(s.exists){S.cfg={...S.cfg,...structuredClone(s.data())};fillCfg();render();}},er);
   DB.collection('labels').onSnapshot(s=>{S.labels=Object.fromEntries(s.docs.map(d=>{const v=structuredClone(d.data());return[v.code||d.id,v];}));render();},er);
