@@ -157,7 +157,11 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
     <p class="small mut">El N° va al inicio del código de barras. «Vida en frío»: días que dura desde la recepción si no se sabe la cosecha.</p>
     <div class="scroll"><table class="pt" id="pt"><thead><tr><th>N°</th><th>Producto</th><th>Calibre</th><th class="num">S/ por kg</th><th class="num">Vida en frío</th><th class="num">Vida desde cosecha</th><th></th></tr></thead><tbody></tbody></table></div>
     <div class="btns"><button class="btn" id="bAddP" type="button">Agregar producto</button></div></details>
-  <details><summary>Generar etiquetas con código de barras</summary>
+  <details id="etq"><summary>Generar etiquetas con código de barras</summary>
+    <p><b>Etiquetas en blanco</b>: imprime una hoja antes de ir a campo. Al llegar el lote, pega una en la jaba, escanéala y completa la recepción: desde ese momento ese código es el lote.</p>
+    <div class="fields"><div><label for="gnb">N° de etiquetas en blanco</label><input id="gnb" type="number" min="1" max="60" value="10"></div></div>
+    <div class="btns"><button class="btn pri" id="bGenB" type="button">Generar etiquetas en blanco</button></div>
+    <p style="margin-top:18px"><b>Etiquetas con datos</b>: si ya sabes qué va a llegar (producto, proveedor, kg), el lote entra con todo lleno al escanearla.</p>
     <div class="fields" style="margin-top:8px">
       <div style="grid-column:1/-1"><label for="gp">Producto</label><select id="gp"></select></div>
       <div><label for="gf">Proveedor</label><input id="gf" value="Proveedor Demo"></div>
@@ -167,8 +171,8 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
       <div><label for="gv">Variar el peso ±%</label><input id="gv" type="number" min="0" max="50" value="10"></div>
       <div><label for="gh">Fecha de cosecha (opcional)</label><input id="gh" type="date"></div>
     </div>
-    <div class="btns"><button class="btn pri" id="bGen" type="button">Generar etiquetas</button><button class="btn" id="bPdf" type="button">Descargar PDF para imprimir</button></div>
-    <p class="small mut" id="gm"></p><p class="small mut" id="gc"></p><div class="lbls" id="lbls"></div></details>
+    <div class="btns"><button class="btn" id="bGen" type="button">Generar etiquetas con datos</button></div>
+    <p class="small mut" id="gm"></p><div class="head" style="margin:14px 0 0"><p class="small mut" id="gc" style="margin:0"></p><button class="btn sup" id="bPdf2" type="button">Descargar PDF para imprimir</button></div><div class="lbls" id="lbls"></div></details>
   <details><summary>Calidad y vida útil</summary>
     <ul class="small">
       <li><b>Calidad de la muestra</b>: % de turiones con algún defecto. Debajo del límite «Regular» = Buena; hasta el límite «Mala» = Regular; desde ahí = Mala. La última muestra del lote define su calidad actual.</li>
@@ -193,7 +197,7 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
       <li><b>Etiqueta generada aquí</b> (12 dígitos): el lote entra con producto, proveedor, kg y jabas ya llenos.</li>
       <li><b>GS1-128</b> del proveedor con <span class="mono">(10)</span> lote, <span class="mono">(11)</span>/<span class="mono">(13)</span> fecha y <span class="mono">(3102)</span> peso.</li>
       <li><b>Cualquier otro código</b> (Code 128, EAN, QR): pide los datos de recepción.</li>
-      <li>Sin etiqueta: «Lote nuevo sin etiqueta» le asigna un código y muestra el código de barras para escribirlo o imprimirlo.</li>
+      <li><b>Etiqueta en blanco</b> (empieza con 00): al escanearla en la recepción, ese código queda asignado al lote.</li><li>Sin etiqueta: «Crear código para este lote» le asigna un código y lo puedes descargar en PDF para imprimir.</li>
       <li>Lector USB o Bluetooth: dispara en cualquier pantalla y abre el lote.</li>
     </ul></details>
   <details><summary>Demo y respaldo</summary>
@@ -275,7 +279,7 @@ function gs1(raw){const o={};let s=raw.replace(/^\]C1/,'');
   const r={code:(o['10']||o['01']).toUpperCase(),info:{}},w=Object.keys(o).find(k=>/^310\d$/.test(k));
   if(w)r.info.kg=+o[w]/10**(+w[3]);const fd=o['11']||o['13'];if(fd)r.info.harvest=ymd(fd);return r;}
 function parse(raw){raw=norm(raw);
-  if(/^\d{12}$/.test(raw)&&S.labels[raw])return{code:raw,info:{...S.labels[raw]}};
+  if(/^\d{12}$/.test(raw)&&S.labels[raw])return{code:raw,info:(S.labels[raw].blank||!S.labels[raw].name)?{}:{...S.labels[raw]}};
   if(/^\d{12}$/.test(raw)){const p=S.products.find(x=>x.id===raw.slice(0,2));if(p)return{code:raw,info:{pid:p.id}};}
   return gs1(raw)||{code:raw.toUpperCase(),info:{}};}
 const today6=()=>{const d=new Date();return String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');};
@@ -336,7 +340,8 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
     <p class="small mut" style="margin:6px 0 0">Foto de cerca, código horizontal y sin reflejos. <span id="camst"></span></p>
     <div class="or">o escribe el código</div>
     <form class="codein" id="cf" autocomplete="off"><input id="ci" placeholder="Código del lote" aria-label="Código del lote" value="${esc(W.code)}"><button class="big sup" type="submit">Buscar</button></form>
-    <div class="or">o</div><button class="big ghost" type="button" data-w="nolabel">Lote nuevo sin etiqueta</button>
+    <div class="or">¿el lote llegó sin código?</div><button class="big ghost" type="button" data-w="nolabel">Crear código para este lote</button>
+    <p class="small mut" style="margin:6px 0 0">O pega una etiqueta en blanco impresa antes (Ajustes → Etiquetas) y escanéala.</p>
     <p class="msg err">${esc(W.err)}</p>
     ${A.length?`<div class="sec"><h3>Lotes en seguimiento</h3><ul class="quick">${A.map(x=>{const [st,k]=stOf(x.d);return`<li><button type="button" class="qb ${k}" data-pick="${esc(x.l.code)}"><div><b>${esc(x.l.name)}</b><small class="mono">${esc(x.l.code)} · ${n1(stock(x.l))} kg · ${AN[loc(x.l)]}</small></div><span class="pill ${k}">${st}</span></button></li>`;}).join('')}</ul></div>`:''}</section>`;}
   else if(W.step==='rec'){const o=S.products.map(p=>`<option value="${esc(p.id)}" ${p.id===W.pid?'selected':''}>${esc(p.name)}</option>`).join('');
@@ -376,7 +381,7 @@ function wizard(){const el=$('wiz');let h='';const l=W.code&&!W.isNew?find(W.cod
   else if(W.step==='done'){const sv=W.saved,l2=find(sv.code);
     h=`<section><div class="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><h2 class="stitle">Guardado</h2><p class="ssub">${esc(sv.msg)}</p></div>
     ${sv.warn?`<div class="alert">${esc(sv.warn)}</div>`:''}${l2?lotCard(l2):''}
-    ${sv.isNew?`<div class="bc"><svg id="donebc"></svg></div><p class="small mut" style="margin:-4px 0 0">Código del lote. Escríbelo en la jaba o imprímelo desde Ajustes → Etiquetas.</p>`:''}
+    ${sv.isNew?`<div class="bc"><svg id="donebc"></svg></div><p class="small mut" style="margin:-4px 0 10px">Código del lote. Imprímelo y pégalo en la jaba, o escribe el número con plumón.</p><button class="big sup" type="button" data-w="print">Descargar etiqueta para imprimir</button><p class="msg" id="pm"></p>`:''}
     <div style="display:grid;gap:10px;margin-top:18px"><button class="big acc" type="button" data-w="new">${CAM}Nueva muestra</button><button class="big ghost" type="button" data-w="again">Otra acción con este lote</button><a class="big ghost" href="#lotes">Ver orden de salida</a></div></section>`;}
   el.innerHTML=h;
   if(W.step===3&&W.smp)drawQ();
@@ -424,6 +429,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-w],[data-a
   else if(w==='actok'){if(W.act)W.step=3;}
   else if(w==='smpok'){const A=W.isNew?'rec':W.act,st=smpStats();if(A==='mer'&&!(+W.kg>0))W.err='Escribe los kg de merma.';else if(W.smp&&st.s>st.n)W.err='Hay más defectos que turiones evaluados.';else W.step=4;}
   else if(w==='save')return commit();
+  else if(w==='print'){const l=find(W.saved.code);if(l)pdfLabels([{code:l.code,name:l.name,prov:l.prov,kg:l.kg0,jabas:l.jabas,harvest:l.harvest,t:recT(l),lugar:l.lugar}],$('pm'),'etiqueta-'+l.code);return;}
   else if(w==='new')W=W0();
   else if(w==='again')W={...W0(),code:W.saved.code,step:2};
   wizard();scrollTo(0,0);});
@@ -539,20 +545,28 @@ function genLabels(p,prov,n,kg,jabas,vari,harvest,asBatch=true){const out=[];
   for(let i=0;i<n;i++){const code=newCode(p.id);S.labels[code]={code,pid:p.id,name:p.name,cal:p.cal,price:p.price,life:p.life,lifeH:p.lifeH,prov,kg:r1(kg*(1+(Math.random()*2-1)*vari/100)),jabas,harvest,t:Date.now()};out.push(code);}
   if(asBatch)S.batch=out;save();out.forEach(putLabel);return out;}
 function drawLabels(){const B=S.batch.filter(c=>S.labels[c]);$('gc').textContent=B.length?`${B.length} etiqueta(s) · ${B.filter(c=>find(c)).length} ya recibida(s)`:'';
-  $('lbls').innerHTML=B.map(c=>{const v=S.labels[c];return`<div class="lbl ${find(c)?'used':''}"><b>${esc(v.name)}</b><span>${esc(v.prov)}${v.harvest?' · cosecha '+esc(fdd(v.harvest)):''}</span><span>${n1(v.kg)} kg · ${esc(v.jabas)} jabas${find(c)?' · recibida':''}</span><svg data-bc="${esc(c)}"></svg></div>`;}).join('');
+  $('lbls').innerHTML=B.map(c=>{const v=S.labels[c],u=find(c);return (v.blank||!v.name)?`<div class="lbl ${u?'used':''}"><b>Etiqueta en blanco</b><span>${u?'Usada: '+esc(u.name)+' · '+n1(u.kg0)+' kg':'Se completa al recibir el lote'}</span><svg data-bc="${esc(c)}"></svg></div>`:`<div class="lbl ${u?'used':''}"><b>${esc(v.name)}</b><span>${esc(v.prov)}${v.harvest?' · cosecha '+esc(fdd(v.harvest)):''}</span><span>${n1(v.kg)} kg · ${esc(v.jabas)} jabas${u?' · recibida':''}</span><svg data-bc="${esc(c)}"></svg></div>`;}).join('');
   if(window.JsBarcode)$('lbls').querySelectorAll('svg[data-bc]').forEach(s=>{try{JsBarcode(s,s.dataset.bc,{format:'CODE128',width:2,height:70,fontSize:18,margin:8,background:'#ffffff',lineColor:'#000000'});}catch(e){}});}
 $('bGen').addEventListener('click',()=>{if(!canW())return;const p=S.products.find(x=>x.id===$('gp').value);if(!p){$('gm').textContent='Elige un producto.';return;}
   const n=Math.min(60,Math.max(1,+$('gn').value||1)),kg=+$('gk').value;if(!(kg>0)){$('gm').textContent='Indica los kg por lote.';return;}
   genLabels(p,$('gf').value.trim()||'Proveedor Demo',n,kg,+$('gj').value||0,Math.max(0,+$('gv').value||0),$('gh').value?new Date($('gh').value+'T12:00').getTime():null);
   $('gm').textContent=`${n} etiqueta(s) creadas. Escanéalas en «Muestrear» o imprime el PDF.`;drawLabels();});
-$('bPdf').addEventListener('click',async()=>{const B=S.batch.filter(c=>S.labels[c]);if(!B.length){$('gm').textContent='Primero genera etiquetas.';return;}
-  if(!window.jspdf||!window.JsBarcode){$('gm').textContent='No se pudo cargar el generador de PDF.';return;}if(!DL){$('gm').textContent='Aquí no se pueden descargar archivos.';return;}
+async function pdfLabels(items,msgEl,fname){
+  if(!window.jspdf||!window.JsBarcode){msgEl.textContent='No se pudo cargar el generador de PDF. Revisa internet y recarga.';return;}if(!DL){msgEl.textContent='Aquí no se pueden descargar archivos.';return;}
   const doc=new jspdf.jsPDF({unit:'mm',format:'a4'}),Wd=95,Hh=55;
-  B.forEach((c,i)=>{const v=S.labels[c],j=i%10;if(i&&!j)doc.addPage();const x=10+(j%2)*Wd,y=10+Math.floor(j/2)*Hh;
-    doc.setLineDashPattern([1.5,1.5],0);doc.setDrawColor(150);doc.rect(x+1,y+1,Wd-2,Hh-2);doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(String(v.name),x+5,y+8);
-    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(`${v.prov}${v.harvest?' · cosecha '+new Date(v.harvest).toLocaleDateString('es-PE'):''}`,x+5,y+13);doc.text(`${n1(v.kg)} kg · ${v.jabas} jabas · ${new Date(v.t).toLocaleDateString('es-PE')}`,x+5,y+17.5);
-    const cv=document.createElement('canvas');JsBarcode(cv,c,{format:'CODE128',width:4,height:120,fontSize:32,margin:12,background:'#ffffff'});const bw=60,bh=bw*cv.height/cv.width;doc.addImage(cv.toDataURL('image/png'),'PNG',x+(Wd-bw)/2,y+20,bw,Math.min(bh,30));});
-  try{await DL.save({filename:`etiquetas-esparrago-${B.length}.pdf`,data:doc.output('arraybuffer')});$('gm').textContent='PDF descargado. A4, 10 etiquetas por hoja.';}catch(e){$('gm').textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar el PDF aquí.';}});
+  items.forEach((v,i)=>{const j=i%10;if(i&&!j)doc.addPage();const x=10+(j%2)*Wd,y=10+Math.floor(j/2)*Hh;
+    doc.setLineDashPattern([1.5,1.5],0);doc.setDrawColor(150);doc.rect(x+1,y+1,Wd-2,Hh-2);doc.setLineDashPattern([],0);doc.setDrawColor(0);
+    if(v.blank){doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text('Lote de espárrago',x+5,y+8);doc.setFont('helvetica','normal');doc.setFontSize(9);
+      doc.text('Producto:',x+5,y+14);doc.line(x+21,y+14.5,x+Wd-6,y+14.5);doc.text('Kg:',x+5,y+19.5);doc.line(x+12,y+20,x+42,y+20);doc.text('Fecha:',x+46,y+19.5);doc.line(x+57,y+20,x+Wd-6,y+20);}
+    else{doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(String(v.name||'Espárrago'),x+5,y+8);doc.setFont('helvetica','normal');doc.setFontSize(9);
+      doc.text(`${v.lugar||v.prov||''}${v.harvest?' · cosecha '+new Date(v.harvest).toLocaleDateString('es-PE'):''}`.slice(0,60),x+5,y+13);doc.text(`${n1(v.kg||0)} kg · ${v.jabas||0} jabas · ${new Date(v.t||Date.now()).toLocaleDateString('es-PE')}`,x+5,y+17.5);}
+    const cv=document.createElement('canvas');JsBarcode(cv,v.code,{format:'CODE128',width:4,height:120,fontSize:32,margin:12,background:'#ffffff'});const bw=60,bh=bw*cv.height/cv.width;doc.addImage(cv.toDataURL('image/png'),'PNG',x+(Wd-bw)/2,y+22,bw,Math.min(bh,28));});
+  try{await DL.save({filename:`${fname}.pdf`,data:doc.output('arraybuffer')});msgEl.textContent=items.length>1?'PDF descargado: A4, 10 etiquetas por hoja.':'PDF descargado. Imprímelo y pégalo en la jaba.';}
+  catch(e){msgEl.textContent=e&&e.code==='declined'?'Descarga cancelada.':'No se pudo descargar el PDF aquí.';}}
+$('bPdf2').addEventListener('click',()=>{const B=S.batch.filter(c=>S.labels[c]);if(!B.length){$('gm').textContent='Primero genera etiquetas.';return;}pdfLabels(B.map(c=>({...S.labels[c],code:c})),$('gm'),`etiquetas-esparrago-${B.length}`);});
+$('bGenB').addEventListener('click',()=>{if(!canW())return;const n=Math.min(60,Math.max(1,+$('gnb').value||1)),out=[];
+  for(let i=0;i<n;i++){const code=newCode('00');S.labels[code]={code,blank:true,t:Date.now()};out.push(code);}
+  S.batch=out;save();out.forEach(putLabel);$('gm').textContent=`${n} etiqueta(s) en blanco creadas. Descarga el PDF para imprimirlas.`;drawLabels();});
 const CF=[['cn','n0'],['cqr','qReg'],['cqm','qMala'],['ctm','tmax'],['ctr','trec'],['ctc','tcam'],['cte','texh'],['ctl','tol'],['cb','base'],['cm','min']];
 function fillCfg(){CF.forEach(([id,k])=>{if(document.activeElement!==$(id))$(id).value=S.cfg[k];});}
 CF.forEach(([id,k])=>$(id).addEventListener('input',()=>{if($(id).value!==''&&!RO){S.cfg[k]=+$(id).value;save();putCfg();render();}}));
